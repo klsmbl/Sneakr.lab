@@ -138,10 +138,7 @@ export default function CheckoutSuccessPage() {
               {!demo && order && <div className="success-message">
                 <h2>What's Next?</h2>
                 <ul className="next-steps">
-                  <li>We've sent a confirmation email to {order?.email || 'your email'}</li>
-                  <li>Your custom sneakers will be crafted with precision</li>
-                  <li>You'll receive updates on production and shipping status</li>
-                  <li>Track your order in your account dashboard</li>
+                  <li>View your order confirmation and status in My Orders.</li>
                 </ul>
               </div>}
 
@@ -162,7 +159,6 @@ export default function CheckoutSuccessPage() {
 
               {!demo && order && <div className="success-trust-info">
                 <h3>Questions?</h3>
-                <p>Check your email for order confirmation and tracking details.</p>
                 <p>
                   Need help? <a href="/contact-us">Contact our support team</a>
                 </p>

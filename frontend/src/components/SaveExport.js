@@ -5,43 +5,45 @@
 
 import { useState, useEffect } from 'react';
 import { useDesign } from '../context/DesignContext';
-import { useSubscription } from '../context/SubscriptionContext';
-import { FREE_SAVED_DESIGNS_LIMIT } from '../context/SubscriptionContext';
-import { saveDesign, getDesigns, getDesign } from '../services/api';
+import { FREE_SAVED_DESIGNS_LIMIT, useSubscription } from '../context/SubscriptionContext';
+import { saveDesign, getSavedDesigns, getDesign } from '../services/api';
 import { useUser } from '../context/UserContext';
 import { useNavigate } from 'react-router-dom';
 
 export function SaveExport({ captureFunction }) {
-  const { design, setModel, setAccentColor, setLayerColor, setDesign, setLogo } = useDesign();
-  const {
-    tier,
-    savedDesignsCount,
-    canSaveDesign,
-    incrementSavedDesigns,
-    canExportHD,
-  } = useSubscription();
+  const { design, loadDesign } = useDesign();
+  const { tier, canExportHD } = useSubscription();
   const { user } = useUser();
+  const userId = user?.id;
   const navigate = useNavigate();
 
-  const [saved, setSaved] = useState(false);
   const [exported, setExported] = useState(false);
   const [message, setMessage] = useState(null);
-  const [savedList, setSavedList] = useState([]);
+  const [collection, setCollection] = useState(null);
+  const [collectionRevision, setCollectionRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [capturedImage, setCapturedImage] = useState(null);
 
-  const canSave = canSaveDesign();
+  const currentCollection = collection?.userId === userId ? collection : null;
+  const savedList = currentCollection?.designs ?? [];
+  const savedDesignsCount = currentCollection?.count;
+  const canSave = tier === 'premium' || savedDesignsCount == null || savedDesignsCount < FREE_SAVED_DESIGNS_LIMIT;
   const canExport = canExportHD();
 
   useEffect(() => {
-    if (user) {
-      getDesigns()
-        .then(setSavedList)
-        .catch(() => setSavedList([]));
-    } else {
-      setSavedList([]);
+    if (!userId) {
+      setCollection(null);
+      return;
     }
-  }, [saved, user]);
+
+    let active = true;
+    getSavedDesigns().then((saved) => {
+      if (active) setCollection({ ...saved, userId });
+    }).catch(() => {
+      if (active) setCollection(null);
+    });
+    return () => { active = false; };
+  }, [collectionRevision, userId]);
 
   async function handleSave() {
     if (!user) {
@@ -64,13 +66,11 @@ export function SaveExport({ captureFunction }) {
     setLoading(true);
     try {
       await saveDesign(design);
-      incrementSavedDesigns();
-      setSaved(true);
       setMessage('Design saved to database.');
-      getDesigns().then(setSavedList);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Failed to save. Is the server running?');
     } finally {
+      setCollectionRevision((revision) => revision + 1);
       setLoading(false);
     }
   }
@@ -79,18 +79,9 @@ export function SaveExport({ captureFunction }) {
     setMessage(null);
     try {
       const item = await getDesign(id);
-      const d = item.design;
-      setModel(d.modelId, d.modelName);
-      // Load layer colors if available, otherwise fall back to accentColor
-      if (d.layerColors) {
-        Object.entries(d.layerColors).forEach(([part, color]) => {
-          setLayerColor(part, color);
-        });
-      } else if (d.accentColor) {
-        setAccentColor(d.accentColor);
-      }
-      setDesign(d.designId, d.designName);
-      setLogo(d.logoUrl || null, d.logoPrompt || '');
+      loadDesign(item.design);
+      setCapturedImage(null);
+      setExported(false);
       setMessage('Design loaded.');
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Failed to load design.');
@@ -153,7 +144,7 @@ export function SaveExport({ captureFunction }) {
             disabled={(!canSave && user) || loading}
             onClick={handleSave}
           >
-            {loading ? 'Saving…' : saved ? 'Saved' : 'Save design'}
+            {loading ? 'Saving…' : 'Save design'}
           </button>
           <button
             type="button"
@@ -191,7 +182,7 @@ export function SaveExport({ captureFunction }) {
         {user && (
           <p className="text-muted small mb-2">
             {tier === 'free'
-              ? `Saved: ${savedDesignsCount} / ${FREE_SAVED_DESIGNS_LIMIT} (free). Upgrade for unlimited and HD export.`
+              ? `Saved designs: ${savedDesignsCount ?? '—'} / ${FREE_SAVED_DESIGNS_LIMIT} (free). Upgrade for unlimited and HD export.`
               : 'Unlimited saves and HD export.'}
           </p>
         )}

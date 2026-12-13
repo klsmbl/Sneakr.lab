@@ -21,6 +21,51 @@ class SignupTests(APITestCase):
         self.assertEqual(profile.data['profile']['full_name'], 'Local Check')
         self.assertEqual(profile.data['profile']['role'], 'user')
 
+class DesignSaveLimitTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='designer')
+        self.client.force_authenticate(self.user)
+
+    def save_design(self):
+        return self.client.post('/api/designs/', {'design': {'modelId': 'adidas-samba'}}, format='json')
+
+    def test_free_limit_uses_saved_designs_and_releases_a_slot_on_delete(self):
+        self.assertEqual(self.save_design().status_code, status.HTTP_201_CREATED)
+        second = self.save_design()
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+
+        rejected = self.save_design()
+        self.assertEqual(rejected.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertIn('2 designs', rejected.data['error'])
+        listing = self.client.get('/api/designs/?mine=1&page_size=1')
+        self.assertEqual(listing.data['count'], 2)
+        self.assertEqual(len(listing.data['results']), 1)
+
+        deleted = self.client.delete(f"/api/designs/{second.data['id']}/")
+        self.assertEqual(deleted.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(self.save_design().status_code, status.HTTP_201_CREATED)
+        self.assertEqual(self.user.designs.count(), 2)
+
+    def test_premium_can_save_a_third_design(self):
+        profile = self.user.profile
+        profile.subscription = 'premium'
+        profile.save(update_fields=['subscription'])
+
+        for _ in range(3):
+            self.assertEqual(self.save_design().status_code, status.HTTP_201_CREATED)
+
+    def test_personal_design_count_excludes_other_users_for_admins(self):
+        profile = self.user.profile
+        profile.role = 'admin'
+        profile.save(update_fields=['role'])
+        self.save_design()
+        another_user = User.objects.create_user(username='another-designer')
+        another_user.designs.create(design={'modelId': 'jordan1'})
+
+        self.assertEqual(self.client.get('/api/designs/').data['count'], 2)
+        self.assertEqual(self.client.get('/api/designs/?mine=1').data['count'], 1)
+
+
 @override_settings(PAYPAL_DEMO_MODE=True)
 class PayPalDemoTests(APITestCase):
     def setUp(self):

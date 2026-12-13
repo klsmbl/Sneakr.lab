@@ -4,6 +4,7 @@
  */
 
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { getSneakerModel } from '../data/sneakerOptions';
 
 const DESIGN_STORAGE_KEY = 'sneakr_current_design';
 
@@ -47,6 +48,21 @@ const DEFAULT_DESIGN = {
 
 const DesignContext = createContext(null);
 
+function restoreDesign(saved, storedModelId, storedModelName) {
+  const modelId = saved?.modelId || storedModelId || DEFAULT_DESIGN.modelId;
+  return {
+    ...DEFAULT_DESIGN,
+    ...saved,
+    modelId,
+    modelName: saved?.modelName || storedModelName || getSneakerModel(modelId)?.name || DEFAULT_DESIGN.modelName,
+    layerColors: {
+      ...DEFAULT_LAYER_COLORS,
+      accent: saved?.accentColor || DEFAULT_LAYER_COLORS.accent,
+      ...saved?.layerColors,
+    },
+  };
+}
+
 export function DesignProvider({ children }) {
   const [design, setDesignState] = useState(() => {
     const storedModelId = localStorage.getItem('sneakr_selected_model');
@@ -60,19 +76,7 @@ export function DesignProvider({ children }) {
       savedDesign = null;
     }
 
-    const preferredModelId = savedDesign?.modelId || storedModelId || DEFAULT_DESIGN.modelId;
-    const preferredModelName = savedDesign?.modelName || storedModelName || DEFAULT_DESIGN.modelName;
-
-    return {
-      ...DEFAULT_DESIGN,
-      ...(savedDesign || {}),
-      modelId: preferredModelId,
-      modelName: preferredModelName,
-      layerColors: {
-        ...DEFAULT_LAYER_COLORS,
-        ...(savedDesign?.layerColors || {}),
-      },
-    };
+    return restoreDesign(savedDesign, storedModelId, storedModelName);
   });
 
   useEffect(() => {
@@ -111,6 +115,10 @@ export function DesignProvider({ children }) {
     localStorage.removeItem(DESIGN_STORAGE_KEY);
   }, []);
 
+  const loadDesign = useCallback((saved) => {
+    setDesignState(restoreDesign(saved));
+  }, []);
+
   const value = {
     design,
     setModel,
@@ -119,6 +127,7 @@ export function DesignProvider({ children }) {
     setDesign,
     setLogo,
     resetDesign,
+    loadDesign,
   };
 
   return (

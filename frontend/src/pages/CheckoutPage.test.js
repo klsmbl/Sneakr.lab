@@ -62,3 +62,17 @@ test('checks out the cart sizes and quantities at the current Premium price', as
   expect(captureCheckoutOrder).toHaveBeenCalledWith('DEMO-CART');
   expect(JSON.parse(localStorage.getItem('sneakr_cart_items'))).toEqual([]);
 });
+
+test('shows where to find the order without claiming an email was sent', async () => {
+  getOrder.mockResolvedValue({ paypal_order_id: 'SANDBOX-ORDER', amount: '120.00', status: 'COMPLETED' });
+  render(
+    <CartProvider>
+      <MemoryRouter initialEntries={[{ pathname: '/checkout/success', state: { orderId: 'SANDBOX-ORDER', recordId: 42 } }]}>
+        <CheckoutSuccessPage />
+      </MemoryRouter>
+    </CartProvider>
+  );
+
+  expect(await screen.findByText('View your order confirmation and status in My Orders.')).toBeInTheDocument();
+  expect(screen.queryByText(/confirmation email|check your email/i)).not.toBeInTheDocument();
+});

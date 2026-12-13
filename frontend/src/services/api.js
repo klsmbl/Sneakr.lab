@@ -72,13 +72,14 @@ export async function saveDesign(design) {
   return res.json();
 }
 
-export async function getDesigns() {
-  const res = await fetch(`${API_BASE}/api/designs/`, {
+export async function getSavedDesigns() {
+  const res = await fetch(`${API_BASE}/api/designs/?mine=1`, {
     headers: getAuthHeader()
   });
   if (!res.ok) throw new Error('Failed to load designs');
   const payload = await res.json();
-  return normalizeListResponse(payload);
+  const designs = normalizeListResponse(payload);
+  return { designs, count: payload?.count ?? designs.length };
 }
 
 export async function getDesign(id) {

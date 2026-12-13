@@ -14,10 +14,11 @@ from django.views.decorators.http import require_http_methods
 from django.utils import timezone
 from django.contrib.auth.models import User
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 
 from rest_framework import viewsets, status, filters, pagination
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 
@@ -330,16 +331,27 @@ class DesignViewSet(viewsets.ModelViewSet):
     filter_backends = [filters.OrderingFilter]
     ordering_fields = ['created_at']
     ordering = ['-created_at']
+    free_save_limit = 2
     
     def get_queryset(self):
         """Users see only their designs, admins see all"""
-        if self.request.user.profile.role == 'admin':
+        user = self.request.user
+        profile = getattr(user, 'profile', None)
+        if self.request.query_params.get('mine') != '1' and getattr(profile, 'role', None) == 'admin':
             return Design.objects.all()
-        return Design.objects.filter(user=self.request.user)
+        return Design.objects.filter(user=user)
     
+    @transaction.atomic
     def perform_create(self, serializer):
-        """Attach current user to design"""
-        serializer.save(user=self.request.user)
+        user = self.request.user
+        # Serialize saves for this account on PostgreSQL and acquire the write lock on SQLite.
+        User.objects.filter(pk=user.pk).update(last_login=F('last_login'))
+        is_premium = UserProfile.objects.filter(user=user, subscription='premium').exists()
+        if not is_premium and Design.objects.filter(user=user).count() >= self.free_save_limit:
+            raise PermissionDenied({
+                'error': f'Free users can save up to {self.free_save_limit} designs. Upgrade for unlimited saves.',
+            })
+        serializer.save(user=user)
 
 
 class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
