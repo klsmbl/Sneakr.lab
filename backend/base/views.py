@@ -7,10 +7,12 @@ from pathlib import Path
 from datetime import timedelta
 
 from django.http import JsonResponse
+from django.conf import settings
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.utils import timezone
 from django.contrib.auth.models import User
+from django.db import transaction
 from django.db.models import Q
 
 from rest_framework import viewsets, status, filters, pagination
@@ -24,7 +26,9 @@ from .auth_utils import get_tokens_for_user
 from .paypal_utils import (
     create_subscription_order_payload,
     create_checkout_order_payload,
-    get_paypal_access_token,
+    create_paypal_order,
+    capture_paypal_order,
+    validate_payment_mode,
 )
 
 try:
@@ -372,6 +376,13 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
 
 # ==================== PayPal Payment Endpoints ====================
 
+def _payment_frontend_url(request):
+    origin = request.headers.get('Origin')
+    if settings.DEBUG and origin in ('http://localhost:3000', 'http://127.0.0.1:3000'):
+        return origin
+    return os.getenv('FRONTEND_URL', 'http://localhost:3000').rstrip('/')
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def subscription_status(request):
@@ -396,251 +407,102 @@ def subscription_status(request):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def create_subscription_order(request):
-    """Create PayPal subscription order"""
     plan = request.data.get('plan')
-    if plan not in ['monthly', 'yearly']:
+    if plan not in ('monthly', 'yearly'):
         return Response({'error': 'Invalid plan'}, status=status.HTTP_400_BAD_REQUEST)
-    
+
+    frontend_url = _payment_frontend_url(request)
+    payload = create_subscription_order_payload(plan, frontend_url)
     try:
-        PAYPAL_API_BASE = os.getenv('PAYPAL_API_BASE', 'https://api-m.sandbox.paypal.com').rstrip('/')
-        access_token = get_paypal_access_token()
-        frontend_url = os.getenv('FRONTEND_URL', 'http://localhost:3000')
-        
-        # Create order
-        payload = create_subscription_order_payload(plan, frontend_url)
-        headers = {
-            'Content-Type': 'application/json',
-            'Authorization': f'Bearer {access_token}'
-        }
-        
-        order_response = requests.post(
-            f"{PAYPAL_API_BASE}/v2/checkout/orders",
-            json=payload,
-            headers=headers,
-            timeout=20,
-        )
+        order_data = create_paypal_order(payload, demo=request.data.get('demo') is True)
+    except ValueError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        try:
-            order_data = order_response.json()
-        except ValueError:
-            logger.error('PayPal create subscription order returned non-JSON. Status=%s', order_response.status_code)
-            return Response({'error': 'Invalid PayPal response while creating order'}, status=status.HTTP_502_BAD_GATEWAY)
-
-        if order_response.status_code != 201:
-            message = order_data.get('message') or order_data.get('name') or 'Failed to create PayPal order'
-            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
-
-        order_id = order_data['id']
-        
-        # Store in database
-        amount = '9.99' if plan == 'monthly' else '99.99'
-        Payment.objects.create(
-            user=request.user,
-            paypal_order_id=order_id,
-            amount=amount,
-            status='CREATED',
-            subscription_months=1 if plan == 'monthly' else 12
-        )
-        
-        return Response({
-            'id': order_id,
-            'status': order_data['status']
-        })
-    except Exception as e:
-        logger.error(f"Error creating subscription order: {str(e)}")
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    Payment.objects.create(
+        user=request.user,
+        paypal_order_id=order_data['id'],
+        amount=payload['purchase_units'][0]['amount']['value'],
+        subscription_months=1 if plan == 'monthly' else 12,
+    )
+    return Response(order_data)
 
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def capture_subscription_order(request):
-    """Capture PayPal subscription order"""
     order_id = request.data.get('orderId')
-    if not order_id:
-        return Response({'error': 'Order ID required'}, status=status.HTTP_400_BAD_REQUEST)
-    
+    payment = Payment.objects.filter(user=request.user, paypal_order_id=order_id).first()
+    if payment is None:
+        return Response({'error': 'Subscription payment not found'}, status=status.HTTP_404_NOT_FOUND)
+
     try:
-        PAYPAL_API_BASE = os.getenv('PAYPAL_API_BASE', 'https://api-m.sandbox.paypal.com').rstrip('/')
-        access_token = get_paypal_access_token()
-        
-        # Capture order
-        headers = {
-            'Content-Type': 'application/json',
-            'Authorization': f'Bearer {access_token}'
-        }
-        
-        logger.info(f"Capturing PayPal order {order_id}")
-        capture_response = requests.post(
-            f"{PAYPAL_API_BASE}/v2/checkout/orders/{order_id}/capture",
-            headers=headers,
-            timeout=20,
+        validate_payment_mode(payment.paypal_order_id.startswith('DEMO-'))
+        if payment.status != 'COMPLETED':
+            capture_paypal_order(payment)
+    except ValueError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        completed = Payment.objects.filter(pk=payment.pk).exclude(status='COMPLETED').update(
+            status='COMPLETED', updated_at=timezone.now(),
         )
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        if completed:
+            profile.subscription = 'premium'
+            profile.subscription_date = timezone.now()
+            profile.save(update_fields=['subscription', 'subscription_date', 'updated_at'])
 
-        try:
-            capture_data = capture_response.json()
-        except ValueError:
-            logger.error('PayPal capture subscription returned non-JSON. Status=%s', capture_response.status_code)
-            return Response({'error': 'Invalid PayPal response while capturing payment'}, status=status.HTTP_502_BAD_GATEWAY)
-
-        if capture_response.status_code != 201:
-            message = capture_data.get('message') or capture_data.get('name') or 'Payment capture failed'
-            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
-        
-        if capture_data.get('status') != 'COMPLETED':
-            logger.warning(f"PayPal order not completed: {capture_data.get('status')}")
-            return Response({'error': 'Payment not completed'}, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Ensure profile exists and update subscription
-        profile, created = UserProfile.objects.get_or_create(user=request.user)
-        if created:
-            logger.info(f"Created profile for user {request.user.email}")
-        
-        profile.subscription = 'premium'
-        profile.subscription_date = timezone.now()
-        profile.save()
-        logger.info(f"User {request.user.email} subscription updated to premium")
-        
-        # Update payment status
-        updated_count = Payment.objects.filter(paypal_order_id=order_id).update(status='COMPLETED')
-        logger.info(f"Updated {updated_count} payment records")
-        
-        return Response({
-            'success': True,
-            'subscription': 'premium',
-            'subscription_date': profile.subscription_date
-        })
-    except Exception as e:
-        logger.error(f"Error capturing subscription order: {str(e)}", exc_info=True)
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    return Response({
+        'success': True,
+        'subscription': profile.subscription,
+        'subscription_date': profile.subscription_date,
+    })
 
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def create_checkout_order(request):
-    """Create PayPal checkout order"""
-    required_fields = [
-        'amount', 'shippingMethod', 'modelName', 'email', 'fullName',
-        'address', 'city', 'state', 'postalCode', 'country'
-    ]
-    
-    for field in required_fields:
-        if field not in request.data:
-            return Response({'error': f'Missing required field: {field}'}, status=status.HTTP_400_BAD_REQUEST)
-    
+    checkout = serializers.CheckoutOrderSerializer(data=request.data)
+    if not checkout.is_valid():
+        return Response({'error': 'Check your shipping and contact details.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    details = checkout.validated_data
+    amount = '135.00' if details['shipping_method'] == 'express' else '120.00'
+    frontend_url = _payment_frontend_url(request)
+    payload = create_checkout_order_payload(amount, details['model_name'], frontend_url)
     try:
-        PAYPAL_API_BASE = os.getenv('PAYPAL_API_BASE', 'https://api-m.sandbox.paypal.com').rstrip('/')
-        access_token = get_paypal_access_token()
-        
-        frontend_url = os.getenv('FRONTEND_URL', 'http://localhost:3000')
-        amount = str(request.data.get('amount'))
-        model_name = request.data.get('modelName')
-        
-        payload = create_checkout_order_payload(amount, model_name, frontend_url)
-        headers = {
-            'Content-Type': 'application/json',
-            'Authorization': f'Bearer {access_token}'
-        }
-        
-        order_response = requests.post(
-            f"{PAYPAL_API_BASE}/v2/checkout/orders",
-            json=payload,
-            headers=headers,
-            timeout=20,
-        )
+        order_data = create_paypal_order(payload, demo=request.data.get('demo') is True)
+    except ValueError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        try:
-            order_data = order_response.json()
-        except ValueError:
-            logger.error('PayPal create checkout order returned non-JSON. Status=%s', order_response.status_code)
-            return Response({'error': 'Invalid PayPal response while creating checkout order'}, status=status.HTTP_502_BAD_GATEWAY)
-
-        if order_response.status_code != 201:
-            message = order_data.get('message') or order_data.get('name') or 'Failed to create PayPal order'
-            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
-
-        order_id = order_data['id']
-        
-        # Store order
-        Order.objects.create(
-            user=request.user,
-            paypal_order_id=order_id,
-            amount=amount,
-            status='CREATED',
-            shipping_method=request.data.get('shippingMethod'),
-            model_name=model_name,
-            design_name=request.data.get('designName'),
-            design_image=request.data.get('designImage'),
-            email=request.data.get('email'),
-            full_name=request.data.get('fullName'),
-            address=request.data.get('address'),
-            city=request.data.get('city'),
-            state=request.data.get('state'),
-            postal_code=request.data.get('postalCode'),
-            country=request.data.get('country')
-        )
-        
-        return Response({
-            'id': order_id,
-            'status': order_data['status']
-        })
-    except Exception as e:
-        logger.error(f"Error creating checkout order: {str(e)}")
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    Order.objects.create(user=request.user, paypal_order_id=order_data['id'], amount=amount, **details)
+    return Response(order_data)
 
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def capture_checkout_order(request):
-    """Capture PayPal checkout order"""
     order_id = request.data.get('orderId')
-    if not order_id:
-        return Response({'error': 'Order ID required'}, status=status.HTTP_400_BAD_REQUEST)
-    
+    order = Order.objects.filter(user=request.user, paypal_order_id=order_id).first()
+    if order is None:
+        return Response({'error': 'Checkout order not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    demo = order.paypal_order_id.startswith('DEMO-')
     try:
-        PAYPAL_API_BASE = os.getenv('PAYPAL_API_BASE', 'https://api-m.sandbox.paypal.com').rstrip('/')
-        access_token = get_paypal_access_token()
-        
-        # Capture order
-        headers = {
-            'Content-Type': 'application/json',
-            'Authorization': f'Bearer {access_token}'
-        }
-        
-        logger.info(f"Capturing PayPal checkout order {order_id}")
-        capture_response = requests.post(
-            f"{PAYPAL_API_BASE}/v2/checkout/orders/{order_id}/capture",
-            headers=headers,
-            timeout=20,
-        )
+        validate_payment_mode(demo)
+        if order.status != 'COMPLETED':
+            capture_paypal_order(order)
+    except ValueError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        try:
-            capture_data = capture_response.json()
-        except ValueError:
-            logger.error('PayPal capture checkout returned non-JSON. Status=%s', capture_response.status_code)
-            return Response({'error': 'Invalid PayPal response while capturing checkout payment'}, status=status.HTTP_502_BAD_GATEWAY)
-
-        if capture_response.status_code != 201:
-            message = capture_data.get('message') or capture_data.get('name') or 'Payment capture failed'
-            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
-        
-        if capture_data.get('status') != 'COMPLETED':
-            logger.warning(f"PayPal order not completed: {capture_data.get('status')}")
-            return Response({'error': 'Payment not completed'}, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Update order status
-        updated_count = Order.objects.filter(paypal_order_id=order_id).update(status='COMPLETED')
-        logger.info(f"Updated {updated_count} order records to COMPLETED")
-        
-        # Extract amount
-        amount = capture_data.get('purchase_units', [{}])[0].get('payments', {}).get('captures', [{}])[0].get('amount', {}).get('value', '0.00')
-        
-        logger.info(f"Checkout order {order_id} completed for user {request.user.email}")
-        return Response({
-            'success': True,
-            'orderId': order_id,
-            'amount': amount,
-            'currency': 'USD'
-        })
-    except Exception as e:
-        logger.error(f"Error capturing checkout order: {str(e)}", exc_info=True)
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    Order.objects.filter(pk=order.pk).exclude(status='COMPLETED').update(
+        status='COMPLETED', updated_at=timezone.now(),
+    )
+    return Response({
+        'success': True,
+        'orderId': order_id,
+        'recordId': order.pk,
+        'amount': str(order.amount),
+        'currency': order.currency,
+        'demo': demo,
+    })

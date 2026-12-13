@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { getOrderHistory } from '../services/api';
+import { getOrder, getOrderHistory } from '../services/api';
 import './CheckoutSuccessPage.css';
 
 export default function CheckoutSuccessPage() {
@@ -10,17 +10,17 @@ export default function CheckoutSuccessPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const { orderId, amount } = location.state || {};
+  const { orderId, recordId, demo } = location.state || {};
 
   useEffect(() => {
     const loadOrder = async () => {
       try {
         setLoading(true);
-        const orders = await getOrderHistory();
-        // Find the most recent order (should be the one we just placed)
-        if (orders && orders.length > 0) {
-          setOrder(orders[0]);
-        }
+        const receipt = recordId
+          ? await getOrder(recordId)
+          : (await getOrderHistory()).find((item) => item.paypal_order_id === orderId);
+        if (!receipt) throw new Error('Order not found');
+        setOrder(receipt);
       } catch (err) {
         setError('Failed to load order details');
         console.error(err);
@@ -31,8 +31,11 @@ export default function CheckoutSuccessPage() {
 
     if (orderId) {
       loadOrder();
+    } else {
+      setLoading(false);
+      setError('No order was selected. See your account for order history.');
     }
-  }, [orderId]);
+  }, [orderId, recordId]);
 
   return (
     <div className="checkout-success-page">
@@ -44,7 +47,7 @@ export default function CheckoutSuccessPage() {
             <div className="success-icon">✓</div>
           </div>
 
-          <h1 className="success-title">Order Confirmed!</h1>
+          <h1 className="success-title">{demo ? 'Demo Order Complete' : 'Order Confirmation'}</h1>
 
           {error && (
             <div className="alert alert-warning" role="alert">
@@ -59,7 +62,7 @@ export default function CheckoutSuccessPage() {
           ) : (
             <>
               <p className="success-subtitle">
-                Thank you for your order! We'll start crafting your custom sneakers right away.
+                {demo ? 'This order is saved in your local demo history. No payment was sent.' : 'Review your order details below.'}
               </p>
 
               <div className="order-details">
@@ -116,7 +119,7 @@ export default function CheckoutSuccessPage() {
                 )}
               </div>
 
-              <div className="success-message">
+              {!demo && order && <div className="success-message">
                 <h2>What's Next?</h2>
                 <ul className="next-steps">
                   <li>We've sent a confirmation email to {order?.email || 'your email'}</li>
@@ -124,7 +127,7 @@ export default function CheckoutSuccessPage() {
                   <li>You'll receive updates on production and shipping status</li>
                   <li>Track your order in your account dashboard</li>
                 </ul>
-              </div>
+              </div>}
 
               <div className="success-actions">
                 <button
@@ -141,13 +144,13 @@ export default function CheckoutSuccessPage() {
                 </button>
               </div>
 
-              <div className="success-trust-info">
+              {!demo && order && <div className="success-trust-info">
                 <h3>Questions?</h3>
                 <p>Check your email for order confirmation and tracking details.</p>
                 <p>
                   Need help? <a href="/contact-us">Contact our support team</a>
                 </p>
-              </div>
+              </div>}
             </>
           )}
         </div>

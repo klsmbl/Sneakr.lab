@@ -1,9 +1,10 @@
-import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useMemo, useState, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useUser } from '../context/UserContext';
 import {
   createCheckoutOrder,
-  captureCheckoutOrder
+  captureCheckoutOrder,
+  PAYPAL_DEMO_MODE
 } from '../services/api';
 import './CheckoutPage.css';
 
@@ -30,9 +31,18 @@ function formatPrice(value) {
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
-  const { user } = useUser();
+  const [searchParams] = useSearchParams();
+  const { user, loading: accountLoading } = useUser();
   const [shippingMethod, setShippingMethod] = useState('standard');
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState(PAYPAL_DEMO_MODE ? {
+    email: 'demo@example.com',
+    fullName: 'Demo Shopper',
+    address: '123 Sample Street',
+    city: 'Manila',
+    state: 'Metro Manila',
+    postalCode: '1000',
+    country: 'Philippines',
+  } : {
     email: '',
     fullName: '',
     address: '',
@@ -41,11 +51,8 @@ export default function CheckoutPage() {
     postalCode: '',
     country: ''
   });
-  const [paypalReady, setPaypalReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const paypalButtonRef = useRef(null);
-  const PAYPAL_CLIENT_ID = process.env.REACT_APP_PAYPAL_CLIENT_ID;
 
   const shoePreview = localStorage.getItem('checkout_shoe_image') || localStorage.getItem('shoe_image');
   const checkoutModelName = localStorage.getItem('checkout_model_name') || 'Custom Low Sneaker - Black Edition';
@@ -58,54 +65,9 @@ export default function CheckoutPage() {
 
   const total = PRODUCT_PRICE + selectedShipping.price;
 
-  // Load PayPal SDK
   useEffect(() => {
-    if (!user) {
-      navigate('/signin', { state: { returnTo: '/checkout' } });
-      return;
-    }
-
-    if (!PAYPAL_CLIENT_ID) {
-      setError('Missing PayPal client configuration. Please set REACT_APP_PAYPAL_CLIENT_ID.');
-      return;
-    }
-
-    // Check if PayPal SDK is already loaded
-    if (window.paypal) {
-      setPaypalReady(true);
-      return;
-    }
-
-    // Create script element with better error handling
-    const script = document.createElement('script');
-    script.src = `https://www.paypal.com/sdk/js?client-id=${PAYPAL_CLIENT_ID}&currency=USD&intent=capture`;
-    script.async = true;
-    script.defer = true;
-    
-    script.onload = () => {
-      console.log('PayPal SDK loaded successfully');
-      setPaypalReady(true);
-    };
-    
-    script.onerror = (error) => {
-      console.error('Failed to load PayPal SDK:', error);
-      setError('Failed to load PayPal SDK. Please check your configuration and refresh.');
-    };
-
-    // Add error event listener for network issues
-    script.addEventListener('error', (e) => {
-      console.error('PayPal SDK error event:', e);
-      setError('Network error loading PayPal SDK');
-    });
-
-    document.head.appendChild(script);
-
-    return () => {
-      // Don't remove PayPal SDK as it may be needed elsewhere
-      // Just cleanup our listeners
-      script.removeEventListener('error', () => {});
-    };
-  }, [user, PAYPAL_CLIENT_ID, navigate]);
+    if (!accountLoading && !user) navigate('/signin', { state: { returnTo: '/checkout' } });
+  }, [accountLoading, user, navigate]);
 
   const handleFormChange = (e) => {
     const { name, value } = e.target;
@@ -115,121 +77,48 @@ export default function CheckoutPage() {
     }));
   };
 
-  const handleCreateCheckoutOrder = useCallback(async () => {
-    try {
-      setError('');
-      console.log('Validating form...');
-      
-      if (!formData.email || !formData.fullName || !formData.address || 
-          !formData.city || !formData.state || !formData.postalCode || !formData.country) {
-        const msg = 'Please fill in all required fields';
-        setError(msg);
-        console.error(msg);
-        throw new Error(msg);
-      }
-      if (!formData.email.includes('@')) {
-        const msg = 'Please enter a valid email address';
-        setError(msg);
-        console.error(msg);
-        throw new Error(msg);
-      }
-
-      console.log('Form validated. Creating order...');
-      setLoading(true);
-      const orderData = await createCheckoutOrder({
-        amount: total.toFixed(2),
-        shippingMethod,
-        modelName: checkoutModelName,
-        designName: checkoutDesignName || undefined,
-        email: formData.email,
-        fullName: formData.fullName,
-        address: formData.address,
-        city: formData.city,
-        state: formData.state,
-        postalCode: formData.postalCode,
-        country: formData.country
-      });
-
-      console.log('Order created successfully:', orderData);
-      return orderData.id;
-    } catch (err) {
-      const errorMsg = err.message || 'Failed to create order';
-      console.error('Checkout order creation error:', err);
-      setError(errorMsg);
-      throw err;
-    } finally {
-      setLoading(false);
+  const handleCreateCheckoutOrder = async () => {
+    setError('');
+    if (Object.values(formData).some((value) => !value.trim())) {
+      throw new Error('Please fill in all required fields.');
     }
-  }, [formData, total, shippingMethod, checkoutModelName, checkoutDesignName]);
+    if (!formData.email.includes('@')) {
+      throw new Error('Please enter a valid email address.');
+    }
 
-  const handleCapturePayment = useCallback(async (orderId) => {
+    const order = await createCheckoutOrder({
+      amount: total.toFixed(2),
+      shippingMethod,
+      modelName: checkoutModelName,
+      designName: checkoutDesignName || undefined,
+      ...formData,
+    });
+    return order;
+  };
+
+  const handleCapturePayment = async (orderId) => {
+    const result = await captureCheckoutOrder(orderId);
+    setError('');
+    navigate('/checkout/success', { state: result });
+  };
+
+  const handlePayment = async () => {
+    setLoading(true);
     try {
-      setLoading(true);
-      const result = await captureCheckoutOrder(orderId);
-      setError('');
-      navigate('/checkout/success', {
-        state: { orderId: result.orderId, amount: result.amount }
-      });
+      const order = await handleCreateCheckoutOrder();
+      if (PAYPAL_DEMO_MODE) {
+        await handleCapturePayment(order.id);
+      } else if (order.approvalUrl) {
+        window.location.assign(order.approvalUrl);
+      } else {
+        throw new Error('PayPal did not provide a checkout link.');
+      }
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [navigate]);
-
-  // Render PayPal buttons
-  useEffect(() => {
-    if (!paypalReady || !window.paypal || !paypalButtonRef.current) {
-      return;
-    }
-
-    try {
-      console.log('Rendering PayPal buttons...');
-      paypalButtonRef.current.innerHTML = '';
-      
-      window.paypal.Buttons({
-        style: { layout: 'vertical', color: 'gold', shape: 'pill', label: 'paypal', height: 42 },
-        createOrder: async (data, actions) => {
-          try {
-            console.log('PayPal: Creating order...');
-            const orderId = await handleCreateCheckoutOrder();
-            console.log('PayPal: Order created:', orderId);
-            return orderId;
-          } catch (err) {
-            const msg = err.message || 'Failed to create PayPal order';
-            console.error('PayPal: Create order error:', msg, err);
-            setError(msg);
-            return actions.reject ? actions.reject(err) : Promise.reject(err);
-          }
-        },
-        onApprove: async (data, actions) => {
-          try {
-            console.log('PayPal: Order approved:', data.orderID);
-            await handleCapturePayment(data.orderID);
-            return actions.resolve?.();
-          } catch (err) {
-            console.error('PayPal: Capture error:', err);
-            setError(err.message || 'Payment capture failed. Please try again.');
-            return actions.reject ? actions.reject(err) : Promise.reject(err);
-          }
-        },
-        onCancel: (data) => {
-          console.warn('PayPal: Payment cancelled by user:', data);
-          setError('PayPal payment was canceled. You can try again.');
-        },
-        onError: (err) => {
-          console.error('PayPal: Payment error:', err);
-          const message = err?.message || 'PayPal payment failed due to a script error. Please retry.';
-          setError(message);
-        },
-      }).render(paypalButtonRef.current);
-      
-      console.log('PayPal buttons rendered successfully');
-    } catch (err) {
-      console.error('Error rendering PayPal buttons:', err);
-      setError('Failed to initialize PayPal buttons. Please refresh and try again.');
-    }
-  }, [paypalReady, handleCreateCheckoutOrder, handleCapturePayment]);
+  };
 
   if (!user) {
     return null;
@@ -383,15 +272,18 @@ export default function CheckoutPage() {
                   {error}
                 </div>
               )}
+              {!error && searchParams.get('payment') === 'canceled' && (
+                <p role="status">PayPal checkout was canceled.</p>
+              )}
               {loading && (
                 <div className="alert alert-info" role="status">
                   Processing your payment...
                 </div>
               )}
-              <div ref={paypalButtonRef} />
-              <p className="checkout-trust-copy" style={{ marginTop: '1rem', fontSize: '0.85rem' }}>
-                Secure payment powered by PayPal. Your information is protected.
-              </p>
+              {PAYPAL_DEMO_MODE && <p>Local demo. This simulates payment and creates a local test order.</p>}
+              <button type="button" className="btn btn-primary" disabled={loading} onClick={handlePayment}>
+                {PAYPAL_DEMO_MODE ? 'Complete demo payment' : 'Continue to PayPal'}
+              </button>
             </div>
           </div>
 

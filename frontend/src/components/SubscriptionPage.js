@@ -3,30 +3,29 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useUser } from '../context/UserContext';
 import { useSubscription } from '../context/SubscriptionContext';
 import { 
   getSubscription, 
   createSubscriptionOrder, 
   captureSubscriptionOrder,
-  getPaymentHistory 
+  getPaymentHistory,
+  PAYPAL_DEMO_MODE
 } from '../services/api';
 import './SubscriptionPage.css';
 
 export function SubscriptionPage() {
   const navigate = useNavigate();
-  const { user } = useUser();
+  const [searchParams] = useSearchParams();
+  const { user, updateProfile } = useUser();
   const { setTier } = useSubscription();
   const [subscription, setSubscription] = useState(null);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [paypalReady, setPaypalReady] = useState(false);
-  const monthlyButtonsRef = useRef(null);
-  const yearlyButtonsRef = useRef(null);
+  const [paying, setPaying] = useState(false);
   const plansRef = useRef(null);
-  const PAYPAL_CLIENT_ID = process.env.REACT_APP_PAYPAL_CLIENT_ID;
 
   const loadSubscriptionData = useCallback(async () => {
     try {
@@ -54,94 +53,46 @@ export function SubscriptionPage() {
     loadSubscriptionData();
   }, [user, loadSubscriptionData]);
 
-  useEffect(() => {
-    if (!user || subscription?.tier === 'premium') return;
+  const handleUpgrade = async (plan) => {
+    setError('');
+    const result = await createSubscriptionOrder(plan);
+    return result;
+  };
 
-    if (!PAYPAL_CLIENT_ID) {
-      setError('Missing PayPal client configuration. Please set REACT_APP_PAYPAL_CLIENT_ID.');
-      return;
-    }
+  const capturePayment = async (orderId) => {
+    const result = await captureSubscriptionOrder(orderId);
+    setTier(result.subscription);
+    updateProfile({ subscription: result.subscription });
+    await loadSubscriptionData();
+  };
 
-    if (window.paypal) {
-      setPaypalReady(true);
-      return;
-    }
-
-    const script = document.createElement('script');
-    script.src = `https://www.paypal.com/sdk/js?client-id=${PAYPAL_CLIENT_ID}&currency=USD&intent=capture`;
-    script.async = true;
-    script.onload = () => setPaypalReady(true);
-    script.onerror = () => setError('Failed to load PayPal SDK. Please refresh and try again.');
-    document.body.appendChild(script);
-
-    return () => {
-      if (script.parentNode) {
-        script.parentNode.removeChild(script);
+  const handlePayment = async (plan) => {
+    setPaying(true);
+    try {
+      const order = await handleUpgrade(plan);
+      if (PAYPAL_DEMO_MODE) {
+        await capturePayment(order.id);
+      } else if (order.approvalUrl) {
+        window.location.assign(order.approvalUrl);
+      } else {
+        throw new Error('PayPal did not provide a checkout link.');
       }
-    };
-  }, [user, subscription?.tier, PAYPAL_CLIENT_ID]);
-
-  const handleUpgrade = useCallback(async (plan) => {
-    try {
-      setError('');
-
-      const orderData = await createSubscriptionOrder(plan);
-      return orderData.id;
     } catch (err) {
       setError(err.message);
-      throw err;
+    } finally {
+      setPaying(false);
     }
-  }, []);
+  };
 
-  const capturePayment = useCallback(async (orderId) => {
-    try {
-      const result = await captureSubscriptionOrder(orderId);
-      setTier('premium');
-      setSubscription((prev) => ({
-        ...(prev || {}),
-        tier: 'premium',
-        subscription_date: result.subscription_date
-      }));
-      setError('');
-      await loadSubscriptionData();
-    } catch (err) {
-      setError(err.message);
-    }
-  }, [loadSubscriptionData, setTier]);
-
-  useEffect(() => {
-    if (!paypalReady || !window.paypal || subscription?.tier === 'premium') {
-      return;
-    }
-
-    if (monthlyButtonsRef.current) {
-      monthlyButtonsRef.current.innerHTML = '';
-      window.paypal.Buttons({
-        style: { layout: 'vertical', color: 'gold', shape: 'pill', label: 'paypal', height: 42 },
-        createOrder: async () => handleUpgrade('monthly'),
-        onApprove: async (data) => {
-          await capturePayment(data.orderID);
-        },
-        onError: () => {
-          setError('PayPal payment failed. Please try again.');
-        },
-      }).render(monthlyButtonsRef.current);
-    }
-
-    if (yearlyButtonsRef.current) {
-      yearlyButtonsRef.current.innerHTML = '';
-      window.paypal.Buttons({
-        style: { layout: 'vertical', color: 'gold', shape: 'pill', label: 'paypal', height: 42 },
-        createOrder: async () => handleUpgrade('yearly'),
-        onApprove: async (data) => {
-          await capturePayment(data.orderID);
-        },
-        onError: () => {
-          setError('PayPal payment failed. Please try again.');
-        },
-      }).render(yearlyButtonsRef.current);
-    }
-  }, [paypalReady, subscription?.tier, handleUpgrade, capturePayment]);
+  const renderPayment = (plan) => {
+    if (subscription?.tier === 'premium') return <p>Current plan</p>;
+    const label = PAYPAL_DEMO_MODE ? `Try ${plan} demo` : 'Continue to PayPal';
+    return (
+      <button type="button" className="btn btn-primary" disabled={paying} onClick={() => handlePayment(plan)}>
+        {paying ? 'Preparing payment?' : label}
+      </button>
+    );
+  };
 
   if (!user) {
     return (
@@ -149,7 +100,7 @@ export function SubscriptionPage() {
         <div className="subscription-auth-required">
           <h1>Upgrade to Premium</h1>
           <p>Create an account or sign in to access Premium membership.</p>
-          <button type="button" className="subscription-cta-btn" onClick={() => navigate('/signin')}>
+          <button type="button" className="subscription-cta-btn" onClick={() => navigate('/signin', { state: { returnTo: '/subscription' } })}>
             Sign In / Create Account
           </button>
         </div>
@@ -201,6 +152,9 @@ export function SubscriptionPage() {
       </section>
       
       {error && <div className="alert alert-danger">{error}</div>}
+      {!error && searchParams.get('payment') === 'canceled' && (
+        <p role="status">PayPal checkout was canceled.</p>
+      )}
 
       <div className="current-status">
         <h3>Current Plan</h3>
@@ -216,28 +170,14 @@ export function SubscriptionPage() {
         <div className="plan premium-plan">
           <h2>Premium Monthly</h2>
           <p className="price">$9.99<span>/month</span></p>
-          <button
-            type="button"
-            disabled={subscription?.tier === 'premium' || !paypalReady}
-            className="btn btn-primary"
-          >
-            {subscription?.tier === 'premium' ? 'Current Plan' : 'Upgrade Now'}
-          </button>
-          {subscription?.tier !== 'premium' && <div ref={monthlyButtonsRef} className="paypal-buttons-wrap" />}
+          {renderPayment('monthly')}
         </div>
 
         <div className="plan premium-plan">
           <h2>Premium Yearly</h2>
           <p className="price">$99.99<span>/year</span></p>
           <p className="savings">Save $19.89 vs monthly</p>
-          <button
-            type="button"
-            disabled={subscription?.tier === 'premium' || !paypalReady}
-            className="btn btn-primary"
-          >
-            {subscription?.tier === 'premium' ? 'Current Plan' : 'Upgrade Now'}
-          </button>
-          {subscription?.tier !== 'premium' && <div ref={yearlyButtonsRef} className="paypal-buttons-wrap" />}
+          {renderPayment('yearly')}
         </div>
       </section>
 
@@ -261,7 +201,7 @@ export function SubscriptionPage() {
                   <td>{payment.subscription_months === 1 ? 'Monthly' : 'Yearly'} ({payment.subscription_months}mo)</td>
                   <td>
                     <span className={`badge bg-${payment.status === 'COMPLETED' ? 'success' : payment.status === 'CREATED' ? 'warning' : 'danger'}`}>
-                      {payment.status}
+                      {payment.paypal_order_id?.startsWith('DEMO-') ? `Demo ${payment.status.toLowerCase()}` : payment.status}
                     </span>
                   </td>
                 </tr>
@@ -271,15 +211,7 @@ export function SubscriptionPage() {
         </div>
       )}
 
-      <div className="info-box">
-        <h4>Secure Checkout</h4>
-        <p>Payments are processed through PayPal for secure and reliable transactions.</p>
-        <p><strong>Sandbox testing accounts:</strong></p>
-        <ul>
-          <li><strong>Buyer:</strong> sb-mock@paypal.com / password: 123456</li>
-          <li><strong>Seller:</strong> sb-seller@paypal.com / password: 123456</li>
-        </ul>
-      </div>
+      {PAYPAL_DEMO_MODE && <p className="info-box">PayPal demo. Premium is activated for this local account with a simulated payment.</p>}
     </div>
   );
 }

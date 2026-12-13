@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { useUser } from '../context/UserContext';
 import { signIn as apiSignIn, signUp as apiSignUp } from '../services/api';
@@ -36,6 +36,13 @@ export function SignIn() {
 
   const { signIn } = useUser();
   const navigate = useNavigate();
+  const { returnTo, paymentToken } = useLocation().state || {};
+  let destination = '/';
+  if (['/checkout', '/subscription'].includes(returnTo)) {
+    destination = returnTo;
+  } else if (['/paypal/return/checkout', '/paypal/return/subscription'].includes(returnTo) && paymentToken) {
+    destination = `${returnTo}?${new URLSearchParams({ token: paymentToken })}`;
+  }
 
   const switchTab = (t) => {
     setTab(t);
@@ -60,7 +67,7 @@ export function SignIn() {
       const token = data.access || data.token;
       const user = data.user || data;
       signIn(user, token);
-      navigate('/');
+      navigate(destination);
     } catch (err) {
       setGlobalError(err.message || 'Login failed. Please try again.');
     } finally {
@@ -88,7 +95,7 @@ export function SignIn() {
       const token = data.access || data.token;
       const user = data.user || data;
       signIn(user, token);
-      navigate('/');
+      navigate(destination);
     } catch (err) {
       setGlobalError(err.message || 'Sign up failed. Please try again.');
     } finally {

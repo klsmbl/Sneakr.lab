@@ -145,9 +145,24 @@ In the `frontend/` directory:
 
 The app starts locally with its default settings. For optional services, copy
 `frontend/.env.example` to `frontend/.env` and `backend/.env.example` to
-`backend/.env`. Configure the PayPal sandbox client ID in both files and its
-secret in the backend file. Virtual try-on uses Vertex AI credentials configured
+`backend/.env`. Set the PayPal sandbox client ID and secret in the backend file.
+Virtual try-on uses Vertex AI credentials configured
 in the backend file. Restart the affected service after editing its environment.
+
+### Local PayPal demo
+
+Set `PAYPAL_DEMO_MODE=True` in `backend/.env` and
+`REACT_APP_PAYPAL_DEMO_MODE=true` in `frontend/.env`, then restart both services.
+The demo runs with the local debug SQLite database and records simulated shoe
+orders and Premium upgrades. Sign in with a local account and open `/checkout`
+or `/subscription`.
+
+For the hosted PayPal Sandbox approval page, set `PAYPAL_DEMO_MODE=False` and
+add `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` from your sandbox app in
+`backend/.env`. Set `REACT_APP_PAYPAL_DEMO_MODE=false` in `frontend/.env` and in
+`frontend/.env.development.local` if that file exists. Restart both services
+and select **Continue to PayPal**. Use a sandbox buyer account on PayPal's
+approval page. [PayPal Sandbox guide](https://developer.paypal.com/sandbox-testing/overview)
 
 ## Features in Detail
 

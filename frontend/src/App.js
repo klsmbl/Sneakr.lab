@@ -27,6 +27,7 @@ import AccountPage from './pages/AccountPage';
 import EditProfilePage from './pages/EditProfilePage';
 import CheckoutPage from './pages/CheckoutPage';
 import CheckoutSuccessPage from './pages/CheckoutSuccessPage';
+import { PayPalReturnPage } from './pages/PayPalReturnPage';
 import { TryOnPage } from './components/TryOnPage';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './App.css';
@@ -82,6 +83,8 @@ function AppRoutes() {
         <Route path="/account" element={<AccountPage />} />
         <Route path="/account/edit-profile" element={<EditProfilePage />} />
         <Route path="/checkout" element={<CheckoutPage />} />
+        <Route path="/paypal/return/checkout" element={<PayPalReturnPage flow="checkout" />} />
+        <Route path="/paypal/return/subscription" element={<PayPalReturnPage flow="subscription" />} />
         <Route path="/checkout/success" element={<CheckoutSuccessPage />} />
         <Route path="/tryon" element={<TryOnPage />} />
       </Routes>

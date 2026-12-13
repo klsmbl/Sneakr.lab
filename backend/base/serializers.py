@@ -77,6 +77,20 @@ class PaymentSerializer(serializers.ModelSerializer):
         read_only_fields = ['created_at', 'updated_at']
 
 
+class CheckoutOrderSerializer(serializers.Serializer):
+    shippingMethod = serializers.ChoiceField(source='shipping_method', choices=('standard', 'express'))
+    modelName = serializers.CharField(source='model_name', max_length=255)
+    designName = serializers.CharField(source='design_name', max_length=255, required=False, allow_blank=True, allow_null=True)
+    designImage = serializers.URLField(source='design_image', required=False, allow_blank=True, allow_null=True)
+    email = serializers.EmailField()
+    fullName = serializers.CharField(source='full_name', max_length=255)
+    address = serializers.CharField(max_length=255)
+    city = serializers.CharField(max_length=255)
+    state = serializers.CharField(max_length=255)
+    postalCode = serializers.CharField(source='postal_code', max_length=20)
+    country = serializers.CharField(max_length=255)
+
+
 class OrderSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order

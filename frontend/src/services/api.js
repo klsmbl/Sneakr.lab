@@ -9,6 +9,8 @@ const API_BASE = (
   'http://localhost:8000'
 ).replace(/\/+$/, '');
 
+export const PAYPAL_DEMO_MODE = process.env.REACT_APP_PAYPAL_DEMO_MODE === 'true';
+
 export function requestVirtualTryOn(personImage, shoeImage) {
   return fetch(`${API_BASE}/api/virtual-tryon/`, {
     method: 'POST',
@@ -114,7 +116,7 @@ export async function createSubscriptionOrder(plan) {
       'Content-Type': 'application/json',
       ...getAuthHeader()
     },
-    body: JSON.stringify({ plan })
+    body: JSON.stringify({ plan, demo: PAYPAL_DEMO_MODE })
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'Failed to create order' }));
@@ -156,7 +158,7 @@ export async function createCheckoutOrder(orderData) {
       'Content-Type': 'application/json',
       ...getAuthHeader()
     },
-    body: JSON.stringify(orderData)
+    body: JSON.stringify({ ...orderData, demo: PAYPAL_DEMO_MODE })
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'Failed to create order' }));
@@ -178,6 +180,14 @@ export async function captureCheckoutOrder(orderId) {
     const err = await res.json().catch(() => ({ error: 'Failed to capture payment' }));
     throw new Error(err.error || 'Failed to capture payment');
   }
+  return res.json();
+}
+
+export async function getOrder(recordId) {
+  const res = await fetch(`${API_BASE}/api/orders/${recordId}/`, {
+    headers: getAuthHeader()
+  });
+  if (!res.ok) throw new Error('Failed to load order details');
   return res.json();
 }
 
