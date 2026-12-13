@@ -5,6 +5,7 @@ import requests
 import logging
 from pathlib import Path
 from datetime import timedelta
+from decimal import Decimal
 
 from django.http import JsonResponse
 from django.conf import settings
@@ -464,12 +465,29 @@ def capture_subscription_order(request):
 def create_checkout_order(request):
     checkout = serializers.CheckoutOrderSerializer(data=request.data)
     if not checkout.is_valid():
-        return Response({'error': 'Check your shipping and contact details.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'error': 'Check your cart, shipping, and contact details.'}, status=status.HTTP_400_BAD_REQUEST)
 
     details = checkout.validated_data
-    amount = '135.00' if details['shipping_method'] == 'express' else '120.00'
+    expected_total = details.pop('expected_total', None)
+    items = details['line_items']
+    unit_price = Decimal('120.00')
+    subtotal = unit_price * sum(item['quantity'] for item in items)
+    profile = getattr(request.user, 'profile', None)
+    premium = profile is not None and profile.subscription == 'premium'
+    discount = (subtotal * Decimal('0.10')).quantize(Decimal('0.01')) if premium else Decimal('0.00')
+    shipping = Decimal('15.00') if details['shipping_method'] == 'express' else Decimal('0.00')
+    amount = subtotal - discount + shipping
+    if expected_total is not None and expected_total != amount:
+        return Response(
+            {'error': 'Your checkout total changed. Refresh your account and review the cart before paying.'},
+            status=status.HTTP_409_CONFLICT,
+        )
+
+    for item in items:
+        item['unit_price'] = str(unit_price)
+
     frontend_url = _payment_frontend_url(request)
-    payload = create_checkout_order_payload(amount, details['model_name'], frontend_url)
+    payload = create_checkout_order_payload(str(amount), items, subtotal, discount, shipping, frontend_url)
     try:
         order_data = create_paypal_order(payload, demo=request.data.get('demo') is True)
     except ValueError as exc:

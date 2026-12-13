@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useSubscription } from './SubscriptionContext';
+import { getShoeTotals } from '../data/checkoutPricing';
 
 const CART_STORAGE_KEY = 'sneakr_cart_items';
+const PENDING_CHECKOUT_KEY = 'sneakr_pending_checkout';
 
 const CartContext = createContext(null);
 
@@ -16,7 +19,7 @@ function readStoredCart() {
 }
 
 function normalizeQuantity(quantity) {
-  const safe = Number(quantity) || 1;
+  const safe = Math.trunc(Number(quantity)) || 1;
   return Math.max(1, Math.min(10, safe));
 }
 
@@ -36,6 +39,7 @@ function getCartFingerprint(item) {
 }
 
 export function CartProvider({ children }) {
+  const { tier } = useSubscription();
   const [items, setItems] = useState(() => readStoredCart());
   const [isCartOpen, setIsCartOpen] = useState(false);
 
@@ -43,7 +47,7 @@ export function CartProvider({ children }) {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
   }, [items]);
 
-  const addItem = useCallback((item) => {
+  const addItem = useCallback((item, { open = true } = {}) => {
     const fallbackPreview = localStorage.getItem('shoe_image');
 
     const normalized = {
@@ -51,7 +55,6 @@ export function CartProvider({ children }) {
       quantity: normalizeQuantity(item.quantity),
       cartFingerprint: getCartFingerprint(item),
       id: item.id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      unitPrice: item.unitPrice || 120,
       previewImage: item.previewImage || fallbackPreview || null,
     };
 
@@ -71,7 +74,7 @@ export function CartProvider({ children }) {
       return updated;
     });
 
-    setIsCartOpen(true);
+    setIsCartOpen(open);
   }, []);
 
   const updateItemQuantity = useCallback((id, quantity) => {
@@ -88,25 +91,49 @@ export function CartProvider({ children }) {
     setItems([]);
   }, []);
 
+  const recordPendingCheckout = (orderId, purchasedItems) => {
+    const quantities = Object.fromEntries(purchasedItems.map(({ id, quantity }) => [id, quantity]));
+    sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ orderId, quantities }));
+  };
+
+  const completeCheckout = useCallback((orderId) => {
+    let pending;
+    try {
+      pending = JSON.parse(sessionStorage.getItem(PENDING_CHECKOUT_KEY));
+    } catch {
+      return;
+    }
+    if (!pending?.quantities || pending.orderId !== orderId) return;
+
+    sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+    setItems((previous) => previous.flatMap((item) => {
+      const purchased = pending.quantities[item.id] || 0;
+      if (!purchased) return [item];
+      const remaining = item.quantity - purchased;
+      return remaining > 0 ? [{ ...item, quantity: remaining }] : [];
+    }));
+  }, []);
+
   const itemCount = useMemo(
     () => items.reduce((total, item) => total + Number(item.quantity || 0), 0),
     [items]
   );
 
-  const subtotal = useMemo(
-    () => items.reduce((total, item) => total + item.quantity * item.unitPrice, 0),
-    [items]
-  );
+  const { subtotal, discount, total } = getShoeTotals(itemCount, tier);
 
   const value = {
     items,
     isCartOpen,
     itemCount,
     subtotal,
+    discount,
+    total,
     addItem,
     updateItemQuantity,
     removeItem,
     clearCart,
+    recordPendingCheckout,
+    completeCheckout,
     openCart: () => setIsCartOpen(true),
     closeCart: () => setIsCartOpen(false),
     toggleCart: () => setIsCartOpen((v) => !v),

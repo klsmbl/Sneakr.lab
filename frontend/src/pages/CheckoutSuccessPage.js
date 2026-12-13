@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { getOrder, getOrderHistory } from '../services/api';
+import { useCart } from '../context/CartContext';
 import './CheckoutSuccessPage.css';
 
 export default function CheckoutSuccessPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { completeCheckout } = useCart();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -21,6 +23,7 @@ export default function CheckoutSuccessPage() {
           : (await getOrderHistory()).find((item) => item.paypal_order_id === orderId);
         if (!receipt) throw new Error('Order not found');
         setOrder(receipt);
+        if (receipt.status === 'COMPLETED') completeCheckout(receipt.paypal_order_id);
       } catch (err) {
         setError('Failed to load order details');
         console.error(err);
@@ -35,7 +38,7 @@ export default function CheckoutSuccessPage() {
       setLoading(false);
       setError('No order was selected. See your account for order history.');
     }
-  }, [orderId, recordId]);
+  }, [orderId, recordId, completeCheckout]);
 
   return (
     <div className="checkout-success-page">
@@ -78,16 +81,29 @@ export default function CheckoutSuccessPage() {
                       <span className="detail-value">${parseFloat(order.amount).toFixed(2)}</span>
                     </div>
 
-                    <div className="detail-row">
-                      <span className="detail-label">Model:</span>
-                      <span className="detail-value">{order.model_name}</span>
-                    </div>
-
-                    {order.design_name && (
-                      <div className="detail-row">
-                        <span className="detail-label">Design:</span>
-                        <span className="detail-value">{order.design_name}</span>
-                      </div>
+                    {order.line_items?.length ? (
+                      order.line_items.map((item, index) => (
+                        <div className="detail-row" key={index}>
+                          <span className="detail-label">{item.model_name}</span>
+                          <span className="detail-value">
+                            {item.design_name && <>{item.design_name}<br /></>}
+                            Size {item.size} &middot; Quantity {item.quantity}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <>
+                        <div className="detail-row">
+                          <span className="detail-label">Model:</span>
+                          <span className="detail-value">{order.model_name}</span>
+                        </div>
+                        {order.design_name && (
+                          <div className="detail-row">
+                            <span className="detail-label">Design:</span>
+                            <span className="detail-value">{order.design_name}</span>
+                          </div>
+                        )}
+                      </>
                     )}
 
                     <div className="detail-row">

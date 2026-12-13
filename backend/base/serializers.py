@@ -77,9 +77,22 @@ class PaymentSerializer(serializers.ModelSerializer):
         read_only_fields = ['created_at', 'updated_at']
 
 
+class CheckoutItemSerializer(serializers.Serializer):
+    modelName = serializers.CharField(source='model_name', max_length=255)
+    designName = serializers.CharField(source='design_name', max_length=255, required=False, allow_blank=True)
+    size = serializers.ChoiceField(choices=[f'US {size}' for size in range(7, 13)])
+    quantity = serializers.IntegerField(min_value=1, max_value=10)
+    layerColors = serializers.DictField(
+        source='layer_colors', child=serializers.RegexField(r'^#[0-9a-fA-F]{6}$'), required=False,
+    )
+    logoPrompt = serializers.CharField(source='logo_prompt', max_length=255, required=False, allow_blank=True)
+
+
 class CheckoutOrderSerializer(serializers.Serializer):
     shippingMethod = serializers.ChoiceField(source='shipping_method', choices=('standard', 'express'))
-    modelName = serializers.CharField(source='model_name', max_length=255)
+    items = CheckoutItemSerializer(source='line_items', many=True, required=False, allow_empty=False, max_length=100)
+    expectedTotal = serializers.DecimalField(source='expected_total', max_digits=10, decimal_places=2, required=False)
+    modelName = serializers.CharField(source='model_name', max_length=255, required=False)
     designName = serializers.CharField(source='design_name', max_length=255, required=False, allow_blank=True, allow_null=True)
     designImage = serializers.URLField(source='design_image', required=False, allow_blank=True, allow_null=True)
     email = serializers.EmailField()
@@ -90,13 +103,29 @@ class CheckoutOrderSerializer(serializers.Serializer):
     postalCode = serializers.CharField(source='postal_code', max_length=20)
     country = serializers.CharField(max_length=255)
 
+    def validate(self, data):
+        items = data.get('line_items')
+        if items is None:
+            if not data.get('model_name'):
+                raise serializers.ValidationError({'items': 'Add at least one shoe to check out.'})
+            # Older clients submitted a single shoe, shown as US 9 in their checkout.
+            items = [{
+                'model_name': data['model_name'], 'design_name': data.get('design_name'),
+                'size': 'US 9', 'quantity': 1,
+            }]
+            data['line_items'] = items
+
+        data['model_name'] = items[0]['model_name']
+        data['design_name'] = items[0].get('design_name')
+        return data
+
 
 class OrderSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
         fields = [
             'id', 'paypal_order_id', 'amount', 'currency', 'status',
-            'shipping_method', 'model_name', 'design_name', 'design_image',
+            'shipping_method', 'model_name', 'design_name', 'design_image', 'line_items',
             'email', 'full_name', 'address', 'city', 'state', 'postal_code', 'country',
             'tracking_number', 'created_at', 'updated_at'
         ]

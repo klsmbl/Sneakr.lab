@@ -98,6 +98,7 @@ class Order(models.Model):
     model_name = models.CharField(max_length=255)
     design_name = models.CharField(max_length=255, blank=True, null=True)
     design_image = models.URLField(blank=True, null=True)
+    line_items = models.JSONField(default=list, blank=True)
     
     email = models.EmailField()
     full_name = models.CharField(max_length=255)

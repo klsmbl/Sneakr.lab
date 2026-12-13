@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
+import { SHOE_UNIT_PRICE } from '../data/checkoutPricing';
 import './CartPanel.css';
 
 function formatCustomization(item) {
@@ -47,7 +47,7 @@ function CartItem({ item, onRemove, onQtyChange }) {
             </button>
           </div>
 
-          <span className="cart-panel__item-price">${(item.quantity * item.unitPrice).toFixed(2)}</span>
+          <span className="cart-panel__item-price">${(item.quantity * SHOE_UNIT_PRICE).toFixed(2)}</span>
         </div>
       </div>
 
@@ -66,17 +66,15 @@ export function CartPanel() {
   const navigate = useNavigate();
   const {
     items,
+    itemCount,
     subtotal,
+    discount,
+    total,
     isCartOpen,
     closeCart,
     removeItem,
     updateItemQuantity,
   } = useCart();
-
-  const itemCount = useMemo(
-    () => items.reduce((sum, item) => sum + item.quantity, 0),
-    [items]
-  );
 
   const handleCheckout = () => {
     closeCart();
@@ -116,9 +114,21 @@ export function CartPanel() {
         </div>
 
         <div className="cart-panel__footer">
+          {discount > 0 && (
+            <>
+              <div className="cart-panel__subtotal-row">
+                <span>Subtotal</span>
+                <span>${subtotal.toFixed(2)}</span>
+              </div>
+              <div className="cart-panel__subtotal-row">
+                <span>Premium discount</span>
+                <span>-${discount.toFixed(2)}</span>
+              </div>
+            </>
+          )}
           <div className="cart-panel__subtotal-row">
-            <span>Subtotal</span>
-            <strong>${subtotal.toFixed(2)}</strong>
+            <span>Total before shipping</span>
+            <strong>${total.toFixed(2)}</strong>
           </div>
           <button
             type="button"

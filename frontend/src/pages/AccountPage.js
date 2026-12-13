@@ -160,7 +160,10 @@ export default function AccountPage() {
               <div className="account-order-grid">
                 {safeOrders.map((order) => (
                   <article className="account-card account-order-card" key={order.id}>
-                    <h3>{order.model_name || 'Custom Sneaker Order'}</h3>
+                    <h3>{order.line_items?.length > 1 ? 'Custom Sneaker Order' : order.model_name || 'Custom Sneaker Order'}</h3>
+                    {order.line_items?.map((item, index) => (
+                      <p key={index}>{item.model_name} &middot; Size {item.size} &middot; Quantity {item.quantity}</p>
+                    ))}
                     <p>Order ID: {order.paypal_order_id || order.id}</p>
                     <p>
                       Total: ${parseFloat(order.amount || 0).toFixed(2)}

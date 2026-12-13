@@ -7,10 +7,7 @@ import { useState, useEffect } from 'react';
 import { useDesign } from '../context/DesignContext';
 import { useSubscription } from '../context/SubscriptionContext';
 import { useCart } from '../context/CartContext';
-
-const UNIT_PRICE = 120;
-const DISCOUNT_PERCENT_PREMIUM = 10;
-const SIZE_OPTIONS = ['US 7', 'US 8', 'US 9', 'US 10', 'US 11', 'US 12'];
+import { SHOE_UNIT_PRICE, SHOE_SIZES, getShoeTotals } from '../data/checkoutPricing';
 
 function formatColorSummary(layerColors) {
   return Object.entries(layerColors)
@@ -19,20 +16,15 @@ function formatColorSummary(layerColors) {
     .join(' · ');
 }
 
-export function OrderSummary({ captureFunction }) {
+export function OrderSummary({ captureFunction, getCartItem, size, setSize, quantity, setQuantity }) {
   const { design } = useDesign();
   const { tier } = useSubscription();
   const { addItem } = useCart();
-  const [quantity, setQuantity] = useState(1);
-  const [size, setSize] = useState('US 9');
   const [showToast, setShowToast] = useState(false);
   const [isAdded, setIsAdded] = useState(false);
   const [previewImage, setPreviewImage] = useState(() => localStorage.getItem('shoe_image'));
 
-  const discountPercent = tier === 'premium' ? DISCOUNT_PERCENT_PREMIUM : 0;
-  const subtotal = quantity * UNIT_PRICE;
-  const discountAmount = (subtotal * discountPercent) / 100;
-  const total = subtotal - discountAmount;
+  const { subtotal, discount, total } = getShoeTotals(quantity, tier);
 
   const customizationSummary = formatColorSummary(design.layerColors);
 
@@ -51,25 +43,13 @@ export function OrderSummary({ captureFunction }) {
   }, [captureFunction, design]);
 
   const handleAddToCart = () => {
-    const currentPreview = captureFunction ? captureFunction() : previewImage;
-
-    if (currentPreview) {
-      setPreviewImage(currentPreview);
-      localStorage.setItem('shoe_image', currentPreview);
+    const item = getCartItem();
+    if (item.previewImage) {
+      setPreviewImage(item.previewImage);
+      localStorage.setItem('shoe_image', item.previewImage);
     }
 
-    addItem({
-      modelId: design.modelId,
-      modelName: design.modelName,
-      designId: design.designId,
-      designName: design.designName,
-      layerColors: { ...design.layerColors },
-      logoPrompt: design.logoPrompt,
-      size,
-      quantity,
-      unitPrice: total / quantity,
-      previewImage: currentPreview || null,
-    });
+    addItem(item);
 
     setIsAdded(true);
     setShowToast(true);
@@ -107,7 +87,7 @@ export function OrderSummary({ captureFunction }) {
             value={size}
             onChange={(e) => setSize(e.target.value)}
           >
-            {SIZE_OPTIONS.map((option) => (
+            {SHOE_SIZES.map((option) => (
               <option key={option} value={option}>{option}</option>
             ))}
           </select>
@@ -127,7 +107,7 @@ export function OrderSummary({ captureFunction }) {
             <span>Price</span>
             <strong>${total.toFixed(2)}</strong>
           </div>
-          {discountPercent > 0 && <small>Premium discount saved ${discountAmount.toFixed(2)}</small>}
+          {discount > 0 && <small>Premium discount saved ${discount.toFixed(2)}</small>}
         </div>
 
         <button
@@ -144,7 +124,7 @@ export function OrderSummary({ captureFunction }) {
         </div>
 
         <div className="order-module__meta">
-          <span>Subtotal ({quantity} x ${UNIT_PRICE})</span>
+          <span>Subtotal ({quantity} x ${SHOE_UNIT_PRICE})</span>
           <span>${subtotal.toFixed(2)}</span>
         </div>
       </div>

@@ -79,8 +79,23 @@ def create_subscription_order_payload(plan, frontend_url):
     return _create_order_payload(amount, description, frontend_url, 'subscription')
 
 
-def create_checkout_order_payload(amount, model_name, frontend_url):
-    return _create_order_payload(amount, f'Custom Sneaker - {model_name}', frontend_url, 'checkout')
+def create_checkout_order_payload(amount, items, subtotal, discount, shipping, frontend_url):
+    payload = _create_order_payload(amount, 'Sneakr.lab custom sneakers', frontend_url, 'checkout')
+    purchase = payload['purchase_units'][0]
+    purchase['amount']['breakdown'] = {
+        'item_total': {'currency_code': 'USD', 'value': str(subtotal)},
+        'discount': {'currency_code': 'USD', 'value': str(discount)},
+        'shipping': {'currency_code': 'USD', 'value': str(shipping)},
+    }
+    purchase['items'] = [
+        {
+            'name': f"{item['size']} - {item['model_name']}"[:127],
+            'quantity': str(item['quantity']),
+            'unit_amount': {'currency_code': 'USD', 'value': item['unit_price']},
+        }
+        for item in items
+    ]
+    return payload
 
 
 def validate_payment_mode(demo):

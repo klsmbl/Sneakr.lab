@@ -8,12 +8,17 @@ import { useNavigate } from 'react-router-dom';
 import Footer from '../Footer';
 import { useState, useCallback } from 'react';
 import { useDesign } from '../context/DesignContext';
+import { useCart } from '../context/CartContext';
+import { SHOE_UNIT_PRICE } from '../data/checkoutPricing';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './CustomizerPage.css';
 
 function CustomizerLayout() {
   const navigate = useNavigate();
   const { design } = useDesign();
+  const { itemCount, addItem } = useCart();
+  const [size, setSize] = useState('US 9');
+  const [quantity, setQuantity] = useState(1);
   const [captureFunction, setCaptureFunction] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -35,16 +40,20 @@ function CustomizerLayout() {
     }
   };
 
-  const proceedToCheckout = () => {
-    if (captureFunction) {
-      const shoeImageData = captureFunction();
-      if (shoeImageData) {
-        localStorage.setItem('checkout_shoe_image', shoeImageData);
-      }
-    }
+  const getCartItem = () => ({
+    modelId: design.modelId,
+    modelName: design.modelName,
+    designId: design.designId,
+    designName: design.designName,
+    layerColors: { ...design.layerColors },
+    logoPrompt: design.logoPrompt,
+    size,
+    quantity,
+    previewImage: captureFunction?.() || localStorage.getItem('shoe_image'),
+  });
 
-    localStorage.setItem('checkout_model_name', design.modelName || 'Custom Sneaker Model');
-    localStorage.setItem('checkout_design_name', design.designName || 'Custom Design');
+  const proceedToCheckout = () => {
+    if (!itemCount) addItem(getCartItem(), { open: false });
     navigate('/checkout');
   };
 
@@ -61,7 +70,7 @@ function CustomizerLayout() {
           </button>
           <div>
             <h1 className="customizer-product-name">{design.modelName || 'Custom Sneaker Model'}</h1>
-            <p className="customizer-price">Starting at $120</p>
+            <p className="customizer-price">Starting at ${SHOE_UNIT_PRICE}</p>
           </div>
         </div>
       </header>
@@ -93,7 +102,14 @@ function CustomizerLayout() {
             </div>
 
             <SaveExport captureFunction={captureFunction} />
-            <OrderSummary captureFunction={captureFunction} />
+            <OrderSummary
+              captureFunction={captureFunction}
+              getCartItem={getCartItem}
+              size={size}
+              setSize={setSize}
+              quantity={quantity}
+              setQuantity={setQuantity}
+            />
           </div>
 
           <div className="customizer-bottom-panel__menu-row">

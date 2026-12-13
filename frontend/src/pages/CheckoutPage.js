@@ -1,6 +1,7 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useUser } from '../context/UserContext';
+import { useCart } from '../context/CartContext';
 import {
   createCheckoutOrder,
   captureCheckoutOrder,
@@ -23,8 +24,6 @@ const SHIPPING_OPTIONS = [
   },
 ];
 
-const PRODUCT_PRICE = 120;
-
 function formatPrice(value) {
   return value === 0 ? 'Free' : `$${value.toFixed(2)}`;
 }
@@ -33,6 +32,7 @@ export default function CheckoutPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, loading: accountLoading } = useUser();
+  const { items, subtotal, discount, total: merchandiseTotal, recordPendingCheckout } = useCart();
   const [shippingMethod, setShippingMethod] = useState('standard');
   const [formData, setFormData] = useState(PAYPAL_DEMO_MODE ? {
     email: 'demo@example.com',
@@ -54,16 +54,8 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const shoePreview = localStorage.getItem('checkout_shoe_image') || localStorage.getItem('shoe_image');
-  const checkoutModelName = localStorage.getItem('checkout_model_name') || 'Custom Low Sneaker - Black Edition';
-  const checkoutDesignName = localStorage.getItem('checkout_design_name');
-
-  const selectedShipping = useMemo(
-    () => SHIPPING_OPTIONS.find((option) => option.id === shippingMethod) || SHIPPING_OPTIONS[0],
-    [shippingMethod]
-  );
-
-  const total = PRODUCT_PRICE + selectedShipping.price;
+  const selectedShipping = SHIPPING_OPTIONS.find((option) => option.id === shippingMethod);
+  const total = merchandiseTotal + selectedShipping.price;
 
   useEffect(() => {
     if (!accountLoading && !user) navigate('/signin', { state: { returnTo: '/checkout' } });
@@ -86,14 +78,14 @@ export default function CheckoutPage() {
       throw new Error('Please enter a valid email address.');
     }
 
-    const order = await createCheckoutOrder({
-      amount: total.toFixed(2),
+    return createCheckoutOrder({
       shippingMethod,
-      modelName: checkoutModelName,
-      designName: checkoutDesignName || undefined,
+      expectedTotal: total.toFixed(2),
+      items: items.map(({ modelName, designName, size, quantity, layerColors, logoPrompt }) => ({
+        modelName, designName: designName ?? '', size, quantity, layerColors, logoPrompt,
+      })),
       ...formData,
     });
-    return order;
   };
 
   const handleCapturePayment = async (orderId) => {
@@ -106,6 +98,7 @@ export default function CheckoutPage() {
     setLoading(true);
     try {
       const order = await handleCreateCheckoutOrder();
+      recordPendingCheckout(order.id, items);
       if (PAYPAL_DEMO_MODE) {
         await handleCapturePayment(order.id);
       } else if (order.approvalUrl) {
@@ -122,6 +115,17 @@ export default function CheckoutPage() {
 
   if (!user) {
     return null;
+  }
+
+  if (!items.length) {
+    return (
+      <main className="checkout-page">
+        <div className="checkout-shell container-xl py-4">
+          <h1 className="checkout-title">Your cart is empty</h1>
+          <Link className="btn btn-primary" to="/customizer">Customize a shoe</Link>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -290,29 +294,36 @@ export default function CheckoutPage() {
           <aside className="checkout-card checkout-summary-card" aria-label="Order summary">
             <h2>Order Summary</h2>
 
-            <div className="summary-product">
-              <div className="summary-product__thumb" aria-hidden="true">
-                {shoePreview ? (
-                  <img src={shoePreview} alt="Custom sneaker preview" />
-                ) : (
-                  <span>Preview</span>
-                )}
+            {items.map((item) => (
+              <div className="summary-product" key={item.id}>
+                <div className="summary-product__thumb" aria-hidden="true">
+                  {item.previewImage ? (
+                    <img src={item.previewImage} alt="" />
+                  ) : (
+                    <span>Preview</span>
+                  )}
+                </div>
+                <div>
+                  <p className="summary-product__name">{item.modelName}</p>
+                  {item.designName && (
+                    <p className="summary-product__meta">Design: {item.designName}</p>
+                  )}
+                  <p className="summary-product__meta">Size: {item.size} &middot; Quantity: {item.quantity}</p>
+                </div>
               </div>
-              <div>
-                <p className="summary-product__name">{checkoutModelName}</p>
-                {checkoutDesignName && (
-                  <p className="summary-product__meta">Design: {checkoutDesignName}</p>
-                )}
-                <p className="summary-product__meta">Size: US 9</p>
-                <p className="summary-product__meta">Quantity: 1</p>
-              </div>
-            </div>
+            ))}
 
             <div className="summary-prices">
               <div className="summary-row">
-                <span>Product Price</span>
-                <span>${PRODUCT_PRICE.toFixed(2)}</span>
+                <span>Subtotal</span>
+                <span>${subtotal.toFixed(2)}</span>
               </div>
+              {discount > 0 && (
+                <div className="summary-row">
+                  <span>Premium discount</span>
+                  <span>-${discount.toFixed(2)}</span>
+                </div>
+              )}
               <div className="summary-row">
                 <span>Shipping</span>
                 <span>{formatPrice(selectedShipping.price)}</span>

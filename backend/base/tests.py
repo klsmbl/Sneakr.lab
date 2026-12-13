@@ -54,7 +54,41 @@ class PayPalDemoTests(APITestCase):
             self.assertTrue(receipt.data['demo'])
             order = self.client.get(f"/api/orders/{receipt.data['recordId']}/")
             self.assertEqual(order.data['status'], 'COMPLETED')
+            self.assertEqual(order.data['line_items'][0]['size'], 'US 9')
             paypal.assert_not_called()
+
+    def test_checkout_prices_premium_cart_and_saves_each_item(self):
+        profile = self.user.profile
+        profile.subscription = 'premium'
+        profile.save(update_fields=['subscription'])
+        items = [
+            {'modelName': 'Air Force 1', 'size': 'US 8', 'quantity': 2, 'layerColors': {'upper': '#000000'}},
+            {'modelName': 'Converse Chuck Taylor', 'designName': 'Plain', 'size': 'US 11', 'quantity': 1},
+        ]
+        checkout = {
+            'demo': True, 'shippingMethod': 'express', 'items': items,
+            'email': 'demo@example.com', 'fullName': 'Demo Shopper', 'address': '123 Sample Street',
+            'city': 'Manila', 'state': 'Metro Manila', 'postalCode': '1000', 'country': 'Philippines',
+        }
+        with patch('base.views.create_paypal_order', return_value={'id': 'DEMO-CART', 'status': 'CREATED'}) as paypal:
+            mismatch = self.client.post('/api/checkout/create-order/', {**checkout, 'expectedTotal': '375.00'}, format='json')
+            self.assertEqual(mismatch.status_code, status.HTTP_409_CONFLICT)
+            paypal.assert_not_called()
+
+            created = self.client.post('/api/checkout/create-order/', {**checkout, 'expectedTotal': '339.00'}, format='json')
+            self.assertEqual(created.status_code, status.HTTP_200_OK)
+            purchase = paypal.call_args.args[0]['purchase_units'][0]
+            self.assertEqual(purchase['amount']['value'], '339.00')
+            self.assertEqual({label: money['value'] for label, money in purchase['amount']['breakdown'].items()}, {
+                'item_total': '360.00', 'discount': '36.00', 'shipping': '15.00',
+            })
+            self.assertEqual([item['quantity'] for item in purchase['items']], ['2', '1'])
+
+        capture = self.client.post('/api/checkout/capture-order/', {'orderId': created.data['id']})
+        receipt = self.client.get(f"/api/orders/{capture.data['recordId']}/")
+        self.assertEqual(receipt.data['amount'], '339.00')
+        self.assertEqual([(item['size'], item['quantity']) for item in receipt.data['line_items']], [('US 8', 2), ('US 11', 1)])
+        self.assertEqual(receipt.data['line_items'][0]['layer_colors'], {'upper': '#000000'})
 
     @override_settings(PAYPAL_DEMO_MODE=False)
     def test_sandbox_capture_checks_the_confirmed_amount(self):
