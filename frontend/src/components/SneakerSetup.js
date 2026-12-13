@@ -5,13 +5,14 @@
 
 import { useDesign } from '../context/DesignContext';
 import { useSubscription } from '../context/SubscriptionContext';
-import { SNEAKER_MODELS } from '../data/sneakerOptions';
+import { getSneakerModel, SNEAKER_MODELS } from '../data/sneakerOptions';
 
 export function SneakerSetup() {
   const { design, setModel } = useDesign();
   const { canAccessAllModels } = useSubscription();
 
   const models = SNEAKER_MODELS.filter((m) => !m.premiumOnly || canAccessAllModels());
+  const selectedModel = getSneakerModel(design.modelId);
 
   return (
     <section className="card shadow-sm mb-4 customizer-panel-card">
@@ -23,7 +24,7 @@ export function SneakerSetup() {
           <label className="form-label small text-muted mb-2">Shoe Model</label>
           <select
             className="form-select"
-            value={design.modelId}
+            value={selectedModel?.id ?? design.modelId}
             onChange={(e) => {
               const m = SNEAKER_MODELS.find((x) => x.id === e.target.value);
               if (m) setModel(m.id, m.name);

@@ -6,9 +6,8 @@
 import { useState, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mockup3D } from './Mockup3D';
+import { requestVirtualTryOn } from '../services/api';
 import './TryOnPage.css';
-
-const DJANGO_API_BASE = process.env.REACT_APP_DJANGO_API_URL || 'http://localhost:8000';
 
 export function TryOnPage() {
   const navigate = useNavigate();
@@ -56,16 +55,7 @@ export function TryOnPage() {
     setResultImage(null);
 
     try {
-      const response = await fetch(`${DJANGO_API_BASE}/api/virtual-tryon/`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          person_image: personImage,
-          shoe_image: currentShoeImage,
-        }),
-      });
+      const response = await requestVirtualTryOn(personImage, currentShoeImage);
 
       const raw = await response.text();
       let data = null;

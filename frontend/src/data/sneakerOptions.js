@@ -102,6 +102,11 @@ export const SNEAKER_MODELS = [
   },
 ];
 
+export function getSneakerModel(modelId) {
+  const id = modelId === 'airforce' || modelId === 'airforce-new' ? 'adidas-samba' : modelId;
+  return SNEAKER_MODELS.find((model) => model.id === id);
+}
+
 export const FREE_COLORS = ['#000000', '#FFFFFF', '#C41E3A', '#0066B3', '#228B22'];
 export const PREMIUM_COLORS = [
   ...FREE_COLORS,

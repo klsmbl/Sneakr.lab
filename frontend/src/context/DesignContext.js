@@ -19,6 +19,7 @@ const DEFAULT_LAYER_COLORS = {
   swoosh: '#FFFFFF',
   accent: '#FFFFFF',
   stitching: '#FFFFFF',
+  heel: '#FFFFFF',
   // Converse color zones
   LEATHER_MAIN: '#FFFFFF',
   EYELETS: '#FFFFFF',
@@ -34,8 +35,8 @@ const DEFAULT_LAYER_COLORS = {
 };
 
 const DEFAULT_DESIGN = {
-  modelId: 'airforce',
-  modelName: 'AirForce 1',
+  modelId: 'adidas-samba',
+  modelName: 'Air Force 1',
   accentColor: '#FFFFFF',
   layerColors: DEFAULT_LAYER_COLORS,
   designId: 'plain',

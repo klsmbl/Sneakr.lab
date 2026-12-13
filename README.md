@@ -31,7 +31,7 @@
   - PayPal-based upgrade flow (sandbox-ready)
 
 ### 💾 Data & API Integration
-- Save and load designs from Node API (SQLite)
+- Save and load designs from the Django API
 - User authentication and subscription tracking
 - Django API for AI virtual try-on endpoint
 
@@ -40,76 +40,37 @@
 
 - **Frontend**: React 19, React Router DOM 7, Bootstrap 5
 - **3D Rendering**: Three.js 0.182, React Three Fiber 9.5, React Three Drei 10.7
-- **Backend**: Express.js (auth, designs, subscription, PayPal) + Django (AI try-on)
+- **Backend**: Django and Django REST Framework (auth, designs, subscriptions, PayPal, and AI try-on)
 - **State Management**: React Context API
 - **Styling**: Bootstrap 5, Custom CSS
 
 ## Quick Start
 
-### Prerequisites
-- Node.js 16+ and npm
-- Python 3.10+ and pip (for Django backend)
+Run these PowerShell commands from the repository root, the folder with both
+`frontend` and `backend`. Use Node.js 20+ and Python 3.11+.
 
-### Installation
-
-1. **Clone and Navigate to Frontend**
-```bash
-cd Sneakr.lab/frontend
-npm install
+```powershell
+npm.cmd --prefix frontend ci
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+.\.venv\Scripts\python.exe backend/manage.py migrate
 ```
 
-2. **Install Node Backend Dependencies**
-```bash
-cd ../server
-npm install
+Start Django in the first terminal.
+
+```powershell
+.\.venv\Scripts\python.exe backend/manage.py runserver 127.0.0.1:8000
 ```
 
-3. **Install Django Backend Dependencies**
-```bash
-cd ../backend
-pip install -r requirements.txt
+Start React in a second terminal.
+
+```powershell
+npm.cmd start
 ```
 
-If `requirements.txt` is not available, install minimum packages:
-```bash
-pip install django django-cors-headers djangorestframework pillow requests google-cloud-aiplatform google-auth
-```
-
-4. **Create Environment Files**
-```bash
-# Server env
-cd ../server
-copy .env.example .env
-
-# Frontend env
-cd ../frontend
-copy .env.example .env
-```
-
-Then edit both `.env` files with your local values.
-
-### Running the App
-
-1. **Start Frontend**
-```bash
-cd frontend
-npm start
-```
-App opens at [http://localhost:3000](http://localhost:3000)
-
-2. **Start Node Backend** (required for auth, designs, subscription)
-```bash
-cd server
-npm start
-```
-API runs at [http://localhost:3001](http://localhost:3001)
-
-3. **Start Django Backend** (required for `/api/tryon/`)
-```bash
-cd backend
-python manage.py runserver 8000
-```
-Django API runs at [http://localhost:8000](http://localhost:8000)
+Open [http://localhost:3000](http://localhost:3000). The API is at
+[http://localhost:8000/api/](http://localhost:8000/api/). An unconfigured local
+Django instance creates its own SQLite database in `backend/db.sqlite3`.
 
 ## Routes
 
@@ -150,16 +111,7 @@ Sneakr.lab/
 │   │   ├── App.css
 │   │   └── index.js
 │   └── package.json
-├── public/               # 3D models (legacy location)
-│   └── models/
-│       └── classic-low.glb
-├── server/               # Express backend (optional)
-│   ├── routes/
-│   │   └── designs.js
-│   ├── db.js
-│   ├── index.js
-│   ├── schema.sql
-│   └── package.json
+├── backend/              # Django REST API and migrations
 ├── .gitignore
 └── package.json          # Root package file
 ```
@@ -171,22 +123,13 @@ The app supports custom 3D sneaker models in `.glb` or `.gltf` format:
 - Place them in `public/models/` directory
 - Configure new models in `frontend/src/data/sneakerOptions.js`
 
-### Using Large Models with Vercel (100MB+)
+The four catalog previews load their own GLBs from `frontend/public/models/`.
+The Nike preview uses `nike-air-zoom-web.glb`, a copy with smaller textures. The
+full-resolution Nike source is excluded from Vercel uploads.
 
-Vercel source uploads can fail when very large model files are included in the repo upload. For large `.glb`/`.gltf` assets, host model files in object storage/CDN (for example: Cloudflare R2, AWS S3 + CloudFront, Supabase Storage) and point the frontend to that host.
-
-1. Upload your model files under a `/models/` path on your storage host.
-2. Set frontend environment variable:
-  - `REACT_APP_MODEL_ASSET_BASE_URL=https://your-cdn-domain.com`
-3. Keep model entries in `frontend/src/data/sneakerModelAssets.js` as `/models/...` paths.
-
-At runtime, the app automatically rewrites `/models/...` to your external host when `REACT_APP_MODEL_ASSET_BASE_URL` is set.
-If it is not set, the app uses a hosted fallback sneaker model so the customizer still works, but your large custom files will not be shown.
-
-For Vercel, add the variable in Project Settings -> Environment Variables:
-- Name: `REACT_APP_MODEL_ASSET_BASE_URL`
-- Value example: `https://cdn.your-domain.com`
-- Environments: Production (and Preview if needed)
+To serve models from a CDN, upload the files listed for the catalog in
+`frontend/src/data/sneakerModelAssets.js` under `/models/` and set
+`REACT_APP_MODEL_ASSET_BASE_URL` to the CDN origin before building the app.
 
 ## Development
 
@@ -200,37 +143,11 @@ In the `frontend/` directory:
 
 ### Environment Variables
 
-Frontend (`frontend/.env`):
-```bash
-# Node API (auth/design/subscription)
-REACT_APP_NODE_API_URL=http://localhost:3001
-# Backward compatibility alias
-REACT_APP_API_URL=http://localhost:3001
-
-# Django API (try-on)
-REACT_APP_DJANGO_API_URL=http://localhost:8000
-
-# PayPal JS SDK
-REACT_APP_PAYPAL_CLIENT_ID=your_paypal_client_id_here
-```
-
-Node Backend (`server/.env`):
-```bash
-PORT=3001
-FRONTEND_URL=http://localhost:3000
-JWT_SECRET=change-me
-
-# PayPal Sandbox credentials
-PAYPAL_CLIENT_ID=your_paypal_client_id_here
-PAYPAL_CLIENT_SECRET=your_paypal_client_secret_here
-```
-
-### PayPal Sandbox Test Accounts
-
-Use these for sandbox checkout testing (no real money):
-
-- **Buyer**: `sb-mock@paypal.com` / `123456`
-- **Seller**: `sb-seller@paypal.com` / `123456`
+The app starts locally with its default settings. For optional services, copy
+`frontend/.env.example` to `frontend/.env` and `backend/.env.example` to
+`backend/.env`. Configure the PayPal sandbox client ID in both files and its
+secret in the backend file. Virtual try-on uses Vertex AI credentials configured
+in the backend file. Restart the affected service after editing its environment.
 
 ## Features in Detail
 
@@ -251,19 +168,18 @@ Colors are applied using Three.js vertex attributes based on Y-position of mesh 
 ## Deployment
 
 ### Frontend
-```bash
-cd frontend
-npm run build
-# Deploy the build/ folder to Vercel, Netlify, or any static host
-```
+
+The root `vercel.json` builds the React app from `frontend/`. Set
+`REACT_APP_DJANGO_API_URL` to the hosted Django API origin in Vercel before
+building.
 
 ### Backend
-```bash
-cd server
-# Set PAYPAL and JWT env variables on your hosting platform
-npm start
-# Deploy Node API to Railway/Render/Heroku and Django API to a Python host
-```
+
+On the Python host, install `backend/requirements.txt` and use `backend/` as the
+working directory. Set `DEBUG=False`, `SECRET_KEY`, `DATABASE_URL`,
+`ALLOWED_HOSTS`, and `FRONTEND_URL` using the hosted backend and frontend
+settings. Apply migrations with `python manage.py migrate`, then start the service
+with `gunicorn backend.wsgi:application`.
 
 ## Key Technologies
 

@@ -139,6 +139,7 @@ public/models/*.gltf
 !public/models/converse.glb
 !public/models/jordans 1s.glb
 !public/models/Nike Air Zoom.glb
+!frontend/public/models/nike-air-zoom-web.glb
 
 # Database files
 *.sqlite

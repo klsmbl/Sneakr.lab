@@ -3,26 +3,19 @@ import { useDesign } from '../context/DesignContext';
 import { StepIndicator } from './StepIndicator';
 import { AnimatedBackground } from './AnimatedBackground';
 import { Mockup3D } from './Mockup3D';
-import { SNEAKER_MODELS } from '../data/sneakerOptions';
+import { getSneakerModel, SNEAKER_MODELS } from '../data/sneakerOptions';
 import './LandingPage.css';
 import './ConfirmSelectionPage.css';
 
 export function ConfirmSelectionPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { design, setModel } = useDesign();
+  const { setModel } = useDesign();
 
-  const modelId = searchParams.get('model') || 'classic-1';
-  const model = SNEAKER_MODELS.find((m) => m.id === modelId) || SNEAKER_MODELS[0];
-
-  // Update design context with selected model when it changes
-  if (design.modelId !== model.id) {
-    setModel(model.id, model.name);
-  }
+  const model = getSneakerModel(searchParams.get('model')) || SNEAKER_MODELS[0];
 
   const handleProceed = () => {
-    localStorage.setItem('sneakr_selected_model', model.id);
-    localStorage.setItem('sneakr_selected_model_name', model.name);
+    setModel(model.id, model.name);
     navigate('/customizer');
   };
 
@@ -49,7 +42,7 @@ export function ConfirmSelectionPage() {
         <div className="confirm-page__content">
           {/* Left: 3D model preview */}
           <div className="confirm-page__preview">
-            <Mockup3D />
+            <Mockup3D modelId={model.id} />
           </div>
 
           {/* Right: info + actions */}

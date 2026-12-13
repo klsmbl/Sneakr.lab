@@ -39,11 +39,9 @@ def _normalize_origin(origin):
         return origin.rstrip('/')
     return f'https://{_normalize_host(origin)}'
 
-# Load environment variables from .env file
-load_dotenv()
-
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / '.env')
 
 
 # Quick-start development settings - unsuitable for production
@@ -118,6 +116,8 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
 DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
+DB_ENGINE = os.getenv('DB_ENGINE', '').strip()
+DATABASE_ENV = ('DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_HOST', 'DB_PORT', 'DB_SSLMODE')
 
 if DATABASE_URL:
     parsed = urlparse(DATABASE_URL)
@@ -138,13 +138,22 @@ if DATABASE_URL:
             },
         }
     }
+elif DB_ENGINE == 'django.db.backends.sqlite3' or (
+    DEBUG and not DB_ENGINE and not any(os.getenv(key) for key in DATABASE_ENV)
+):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': os.getenv('DB_NAME') or BASE_DIR / 'db.sqlite3',
+        }
+    }
 else:
     db_host = os.getenv('DB_HOST', 'localhost')
     db_sslmode = os.getenv('DB_SSLMODE', 'require' if db_host not in ['localhost', '127.0.0.1'] else 'disable')
 
     DATABASES = {
         'default': {
-            'ENGINE': os.getenv('DB_ENGINE', 'django.db.backends.postgresql'),
+            'ENGINE': DB_ENGINE or 'django.db.backends.postgresql',
             'NAME': os.getenv('DB_NAME', 'postgres'),
             'USER': os.getenv('DB_USER', 'postgres'),
             'PASSWORD': os.getenv('DB_PASSWORD', ''),

@@ -6,27 +6,13 @@
 const KHRONOS_BASE =
   'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/main/2.0';
 const UI_CODE_TV_BASE = 'https://raw.githubusercontent.com/ui-code-tv/3d-shoe-model-gltf/master';
-const DEFAULT_FALLBACK_MODEL_URL =
-  `${KHRONOS_BASE}/MaterialsVariantsShoe/glTF-Binary/MaterialsVariantsShoe.glb`;
-const EXTERNAL_MODEL_BASE_URL = process.env.REACT_APP_MODEL_ASSET_BASE_URL
-  ? process.env.REACT_APP_MODEL_ASSET_BASE_URL.trim().replace(/\/$/, '')
-  : '';
+const MODEL_BASE_URL = (process.env.REACT_APP_MODEL_ASSET_BASE_URL || process.env.PUBLIC_URL || '')
+  .trim().replace(/\/+$/, '');
 
 function resolveModelUrl(url) {
   if (!url || /^https?:\/\//i.test(url)) return url;
 
-  if (url.startsWith('/models/')) {
-    // When configured, load local /models assets from external object storage/CDN.
-    if (EXTERNAL_MODEL_BASE_URL) {
-      return `${EXTERNAL_MODEL_BASE_URL}${encodeURI(url)}`;
-    }
-
-    // In production on Vercel, large local models may be excluded from deployment.
-    // Use a hosted fallback model so the app remains usable instead of crashing.
-    return DEFAULT_FALLBACK_MODEL_URL;
-  }
-
-  return url;
+  return `${MODEL_BASE_URL}${encodeURI(url)}`;
 }
 
 export const SNEAKER_MODEL_ASSETS = {
@@ -36,7 +22,7 @@ export const SNEAKER_MODEL_ASSETS = {
     rotationY: Math.PI / 4,
   },
   'nike-alphafly': {
-    url: '/models/Nike Air Zoom.glb',
+    url: '/models/nike-air-zoom-web.glb',
     scale: 2.0,
     rotationY: Math.PI / 4,
     rotationX: 0,
@@ -54,7 +40,7 @@ export const SNEAKER_MODEL_ASSETS = {
     rotationX: 0,
   },
   'airforce-new': {
-    url: '/models/airforce-new.glb?v=12',
+    url: '/models/airforccenew.glb?v=11',
     scale: 2.0,
     rotationY: Math.PI / 4,
     rotationX: 0,

@@ -3,10 +3,19 @@
  * Using Django backend on port 8000
  */
 
-const API_BASE =
+const API_BASE = (
   (process.env.REACT_APP_DJANGO_API_URL || '').trim() ||
   (process.env.REACT_APP_API_URL || '').trim() ||
-  'http://localhost:8000';
+  'http://localhost:8000'
+).replace(/\/+$/, '');
+
+export function requestVirtualTryOn(personImage, shoeImage) {
+  return fetch(`${API_BASE}/api/virtual-tryon/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ person_image: personImage, shoe_image: shoeImage }),
+  });
+}
 
 function normalizeListResponse(payload) {
   if (Array.isArray(payload)) return payload;

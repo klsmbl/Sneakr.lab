@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
+from django.db import transaction
 from .models import UserProfile, Design, Payment, Order, FAQ
 
 
@@ -22,7 +23,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
-    profile = UserProfileSerializer(source='profile', read_only=True)
+    profile = UserProfileSerializer(read_only=True)
     
     class Meta:
         model = User
@@ -33,7 +34,6 @@ class SignUpSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, min_length=8)
     full_name = serializers.CharField(required=False, allow_blank=True)
-    role = serializers.ChoiceField(choices=['user', 'admin'], default='user')
 
     def validate_email(self, value):
         """Ensure email is unique"""
@@ -41,25 +41,19 @@ class SignUpSerializer(serializers.Serializer):
             raise serializers.ValidationError("User with this email already exists.")
         return value
 
+    @transaction.atomic
     def create(self, validated_data):
         email = validated_data['email']
         password = validated_data['password']
-        full_name = validated_data.get('full_name', '')
-        role = validated_data.get('role', 'user')
-
-        # Create Django User
         user = User.objects.create_user(
             username=email,
             email=email,
             password=password
         )
 
-        # Create UserProfile
-        profile = UserProfile.objects.create(
-            user=user,
-            role=role,
-            full_name=full_name
-        )
+        profile = user.profile
+        profile.full_name = validated_data.get('full_name', '')
+        profile.save(update_fields=['full_name'])
 
         return user
 

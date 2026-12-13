@@ -4,5 +4,5 @@ node_modules/
 frontend/node_modules/
 backend/venv/
 
-# Ignore local large 3D assets; serve these from external storage/CDN in production
-frontend/public/models/
+# The preview uses the smaller web copy of this source asset.
+frontend/public/models/Nike Air Zoom.glb

@@ -1,1 +1,2 @@
 *.glb filter=lfs diff=lfs merge=lfs -text
+frontend/public/models/nike-air-zoom-web.glb -filter -diff -merge -text
