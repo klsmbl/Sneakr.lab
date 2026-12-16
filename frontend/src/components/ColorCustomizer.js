@@ -4,12 +4,13 @@
  */
 
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useDesign } from '../context/DesignContext';
 import { useSubscription } from '../context/SubscriptionContext';
 import { FREE_COLORS, PREMIUM_COLORS, getSneakerModel } from '../data/sneakerOptions';
 
 export function ColorCustomizer() {
-  const { design, setLayerColor } = useDesign();
+  const { design, setLayerColor, colorsAdjusted } = useDesign();
   const { canUseUnlimitedColors } = useSubscription();
   const [preferredZone, setSelectedZone] = useState('upper');
 
@@ -18,11 +19,12 @@ export function ColorCustomizer() {
   if (!currentModel) return null;
   const COLOR_ZONES = currentModel.colorZones;
 
-  const colors = canUseUnlimitedColors() ? PREMIUM_COLORS : FREE_COLORS;
+  const unlimited = canUseUnlimitedColors();
+  const colors = unlimited ? PREMIUM_COLORS : FREE_COLORS;
   const selectedZoneIndex = Math.max(0, COLOR_ZONES.findIndex((z) => z.id === preferredZone));
   const selectedZoneInfo = COLOR_ZONES[selectedZoneIndex];
   const selectedZone = selectedZoneInfo.id;
-  const selectedZoneColor = design.layerColors[selectedZone];
+  const selectedZoneColor = (design.layerColors[selectedZone] || '#FFFFFF').toUpperCase();
 
   const moveZone = (direction) => {
     if (!COLOR_ZONES.length) return;
@@ -91,14 +93,30 @@ export function ColorCustomizer() {
                   onClick={() => setLayerColor(selectedZone, color)}
                   title={color}
                   aria-label={`Color ${color}`}
+                  aria-pressed={isActive}
                 />
               );
             })}
           </div>
 
-          {!canUseUnlimitedColors() && (
-            <p className="text-muted small mt-3 mb-0">
-              <strong>💎 Premium:</strong> Unlock {PREMIUM_COLORS.length - FREE_COLORS.length} more colors
+          {colorsAdjusted && (
+            <p role="status" className="small mt-2 mb-0">
+              Unavailable colors appear white in this copy. Your saved design keeps its original colors.
+            </p>
+          )}
+          {unlimited ? (
+            <label className="d-flex align-items-center gap-2 small mt-3">
+              <input
+                type="color"
+                className="form-control form-control-color"
+                value={selectedZoneColor}
+                onChange={event => setLayerColor(selectedZone, event.target.value.toUpperCase())}
+              />
+              Custom color · {selectedZoneColor}
+            </label>
+          ) : (
+            <p className="small mt-3 mb-0">
+              {FREE_COLORS.length} free colors · <Link to="/subscription">Unlock custom colors with Premium</Link>
             </p>
           )}
         </div>

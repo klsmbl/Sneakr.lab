@@ -19,7 +19,7 @@ function CurrentDesign() {
 afterEach(() => localStorage.clear());
 
 test('uses the server save count and restores missing parts to the default colors', async () => {
-  const legacy = { modelId: 'adidas-samba', modelName: 'Air Force 1', accentColor: '#112233', layerColors: { upper: '#334455' } };
+  const legacy = { modelId: 'adidas-samba', modelName: 'Air Force 1', accentColor: '#0066B3', layerColors: { upper: '#C41E3A' } };
   getSavedDesigns.mockResolvedValue({ count: 2, designs: [{ id: 4, design: legacy, created_at: '2026-12-13' }] });
   getDesign.mockResolvedValue({ design: legacy });
   localStorage.setItem('sneakr_current_design', JSON.stringify({
@@ -42,6 +42,6 @@ test('uses the server save count and restores missing parts to the default color
   const restored = JSON.parse(screen.getByTestId('current-design').textContent);
   expect(restored).toMatchObject({
     modelId: 'adidas-samba', logoPrompt: '',
-    layerColors: { accent: '#112233', upper: '#334455', sole: '#FFFFFF', heel: '#FFFFFF' },
+    layerColors: { accent: '#0066B3', upper: '#C41E3A', sole: '#FFFFFF', heel: '#FFFFFF' },
   });
 });

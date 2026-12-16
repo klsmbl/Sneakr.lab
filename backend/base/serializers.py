@@ -1,3 +1,5 @@
+import re
+
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 from django.contrib.auth.models import User
@@ -74,6 +76,19 @@ MODEL_NAMES = {
 }
 
 
+FREE_COLORS = frozenset({'#000000', '#FFFFFF', '#C41E3A', '#0066B3', '#228B22'})
+
+
+def validate_shoe_colors(colors, premium):
+    for color in colors:
+        if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color):
+            raise serializers.ValidationError('Choose a valid six-digit hex color.')
+        if not premium and color.upper() not in FREE_COLORS:
+            raise PermissionDenied({
+                'error': 'This design uses Premium colors. Choose colors from the free palette or upgrade.',
+            })
+
+
 class DesignSerializer(serializers.ModelSerializer):
     def validate_design(self, value):
         if not isinstance(value, dict):
@@ -83,10 +98,14 @@ class DesignSerializer(serializers.ModelSerializer):
             model_id = FREE_MODEL_ID
         if not isinstance(model_id, str) or model_id not in MODEL_NAMES:
             raise serializers.ValidationError('Select a supported sneaker model.')
-        if model_id != FREE_MODEL_ID:
-            user = self.context['request'].user
-            if not UserProfile.objects.filter(user=user, subscription='premium').exists():
-                raise PermissionDenied({'error': 'Free accounts can customize Air Force 1. Upgrade to unlock all models.'})
+        user = self.context['request'].user
+        premium = UserProfile.objects.filter(user=user, subscription='premium').exists()
+        if model_id != FREE_MODEL_ID and not premium:
+            raise PermissionDenied({'error': 'Free accounts can customize Air Force 1. Upgrade to unlock all models.'})
+        layers = value.get('layerColors', {})
+        if not isinstance(layers, dict):
+            raise serializers.ValidationError('Expected a color for each sneaker part.')
+        validate_shoe_colors([value.get('accentColor', '#FFFFFF'), *layers.values()], premium)
         return {**value, 'modelId': model_id, 'modelName': MODEL_NAMES[model_id]}
 
     class Meta:
