@@ -1,9 +1,15 @@
+import base64
+import json
+from io import BytesIO
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.test import override_settings
+from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
+
+from .logo_ai import LogoServiceError, generate_logo_image, suggest_logo_ideas
 
 
 class SignupTests(APITestCase):
@@ -64,6 +70,52 @@ class DesignSaveLimitTests(APITestCase):
 
         self.assertEqual(self.client.get('/api/designs/').data['count'], 2)
         self.assertEqual(self.client.get('/api/designs/?mine=1').data['count'], 1)
+
+
+class LogoHelperTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='logo-designer')
+        self.client.force_authenticate(self.user)
+
+    def test_failed_request_returns_the_slot_and_usage_persists(self):
+        image_request = {'action': 'image', 'prompt': 'A star', 'concept': 'A blue star'}
+        with patch('base.logo_views.generate_logo_image', side_effect=LogoServiceError('Unavailable')):
+            failed = self.client.post('/api/logo-helper/', image_request, format='json')
+        self.assertEqual(failed.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertEqual(failed.data['remaining'], {'ideas': 3, 'image': 3})
+
+        with patch('base.logo_views.generate_logo_image', return_value='data:image/png;base64,cG5n') as generate:
+            for remaining in (2, 1, 0):
+                result = self.client.post('/api/logo-helper/', image_request, format='json')
+                self.assertEqual(result.status_code, status.HTTP_200_OK)
+                self.assertEqual(result.data['remaining']['image'], remaining)
+            self.assertEqual(self.client.post('/api/logo-helper/', image_request, format='json').status_code, 429)
+            self.assertEqual(generate.call_count, 3)
+
+        self.assertEqual(self.client.get('/api/logo-helper/').data['remaining'], {'ideas': 3, 'image': 0})
+
+    def test_provider_returns_structured_ideas_and_transparent_logo(self):
+        ideas = [{'name': f'Idea {i}', 'description': f'Description {i}'} for i in range(3)]
+        logo = Image.new('RGBA', (52, 52))
+        logo.paste((10, 180, 40, 255), (10, 10, 42, 42))
+        image_data = BytesIO()
+        logo.save(image_data, format='PNG')
+        inline_png = {'mimeType': 'image/png', 'data': base64.b64encode(image_data.getvalue()).decode('ascii')}
+        with patch('base.logo_ai._vertex_auth', return_value=('example-project', {})), patch('base.logo_ai.requests.post') as post:
+            post.return_value.json.return_value = {'candidates': [{
+                'finishReason': 'STOP', 'content': {'parts': [{'text': json.dumps(ideas)}]},
+            }]}
+            self.assertEqual(suggest_logo_ideas('A mountain'), ideas)
+            self.assertTrue(post.call_args.args[0].endswith('gemini-3.5-flash-lite:generateContent'))
+
+            post.return_value.json.return_value = {'candidates': [{
+                'finishReason': 'STOP', 'content': {'parts': [{'inlineData': inline_png}]},
+            }]}
+            data_url = generate_logo_image('A mountain', 'A green silhouette')
+            self.assertEqual(post.call_args.kwargs['json']['generationConfig']['imageConfig']['background'], 'TRANSPARENT')
+        with Image.open(BytesIO(base64.b64decode(data_url.split(',', 1)[1]))) as result:
+            self.assertEqual(result.size, (384, 384))
+            self.assertEqual(result.getchannel('A').getextrema(), (0, 255))
 
 
 @override_settings(PAYPAL_DEMO_MODE=True)

@@ -146,8 +146,20 @@ In the `frontend/` directory:
 The app starts locally with its default settings. For optional services, copy
 `frontend/.env.example` to `frontend/.env` and `backend/.env.example` to
 `backend/.env`. Set the PayPal sandbox client ID and secret in the backend file.
-Virtual try-on uses Vertex AI credentials configured
-in the backend file. Restart the affected service after editing its environment.
+Virtual try-on and the AI Logo Helper use Vertex AI credentials configured in
+the backend file. Restart the affected service after editing its environment.
+
+### AI Logo Helper
+
+In the customizer, sign in and describe a logo. Pick one of three suggestions,
+generate its transparent preview, then select **Apply to shoe**. Save the design
+to keep the applied logo. Free accounts get three idea requests and three logo
+renders per day, measured in UTC. Premium accounts have unlimited requests.
+
+The backend uses Gemini 3.5 Flash-Lite for suggestions and Gemini Nano Banana 3
+for transparent logo images. Configure `VERTEX_PROJECT_ID` with either
+`GOOGLE_APPLICATION_CREDENTIALS` or `VERTEX_API_KEY` for a Google Cloud project
+with access to both models. Apply Django migrations before launching the backend.
 
 ### Local PayPal demo
 

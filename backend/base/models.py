@@ -53,6 +53,19 @@ class Design(models.Model):
         return f"Design by {self.user.email} - {self.created_at}"
 
 
+class LogoGeneration(models.Model):
+    class Kind(models.TextChoices):
+        IDEAS = 'ideas', 'Ideas'
+        IMAGE = 'image', 'Image'
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='logo_generations')
+    day = models.DateField()
+    kind = models.CharField(max_length=5, choices=Kind.choices)
+
+    class Meta:
+        indexes = [models.Index(fields=['user', 'day', 'kind'])]
+
+
 class Payment(models.Model):
     """Payment/Subscription records"""
     PAYMENT_STATUS_CHOICES = [

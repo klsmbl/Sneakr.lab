@@ -11,6 +11,27 @@ const API_BASE = (
 
 export const PAYPAL_DEMO_MODE = process.env.REACT_APP_PAYPAL_DEMO_MODE === 'true';
 
+export async function getLogoUsage() {
+  const response = await fetch(`${API_BASE}/api/logo-helper/`, { headers: getAuthHeader() });
+  if (!response.ok) throw new Error('Could not load logo usage.');
+  return response.json();
+}
+
+export async function requestLogoHelper(action, prompt, concept) {
+  const response = await fetch(`${API_BASE}/api/logo-helper/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+    body: JSON.stringify({ action, prompt, concept }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(result.error || 'The logo request failed. Please try again.');
+    error.remaining = result.remaining;
+    throw error;
+  }
+  return result;
+}
+
 export function requestVirtualTryOn(personImage, shoeImage) {
   return fetch(`${API_BASE}/api/virtual-tryon/`, {
     method: 'POST',

@@ -1,5 +1,6 @@
 import { SneakerSetup } from './SneakerSetup';
 import { ColorCustomizer } from './ColorCustomizer';
+import { AIHelper } from './AIHelper';
 import { Mockup3D } from './Mockup3D';
 import { SaveExport } from './SaveExport';
 import { OrderSummary } from './OrderSummary';
@@ -84,6 +85,7 @@ function CustomizerLayout() {
           <div className="customizer-bottom-panel__core">
             <SneakerSetup />
             <ColorCustomizer />
+            <AIHelper />
           </div>
 
           <div className="customizer-bottom-panel__extra" hidden={!menuOpen}>

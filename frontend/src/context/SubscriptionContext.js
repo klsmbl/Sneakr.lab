@@ -3,19 +3,17 @@
  * Subscription feature gating: free vs premium (synced with backend)
  */
 
-import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect } from 'react';
 import { useUser } from './UserContext';
 import { getSubscription } from '../services/api';
 
 const FREE_SAVED_DESIGNS_LIMIT = 2;
-const FREE_AI_GENERATIONS_PER_DAY = 3;
 
 const SubscriptionContext = createContext(null);
 
 export function SubscriptionProvider({ children }) {
   const { user, token } = useUser();
   const [tier, setTier] = useState('free');
-  const [aiGenerationsUsedToday, setAiGenerationsUsedToday] = useState(0);
   const [loading, setLoading] = useState(false);
 
   // Fetch subscription status from backend when user logs in
@@ -24,7 +22,6 @@ export function SubscriptionProvider({ children }) {
       loadSubscription();
     } else {
       setTier('free');
-      setAiGenerationsUsedToday(0);
     }
   }, [user, token]);
 
@@ -47,19 +44,9 @@ export function SubscriptionProvider({ children }) {
     }
   };
 
-  const incrementAiGenerations = useCallback(() => {
-    if (tier === 'premium' || aiGenerationsUsedToday < FREE_AI_GENERATIONS_PER_DAY) {
-      setAiGenerationsUsedToday((c) => c + 1);
-      return true;
-    }
-    return false;
-  }, [tier, aiGenerationsUsedToday]);
-
   const value = {
     tier,
     setTier,
-    aiGenerationsUsedToday,
-    incrementAiGenerations,
     canExportHD: () => tier === 'premium',
     canRemoveWatermark: () => tier === 'premium',
     canUseUnlimitedColors: () => tier === 'premium',
@@ -81,4 +68,4 @@ export function useSubscription() {
   return ctx;
 }
 
-export { FREE_SAVED_DESIGNS_LIMIT, FREE_AI_GENERATIONS_PER_DAY };
+export { FREE_SAVED_DESIGNS_LIMIT };

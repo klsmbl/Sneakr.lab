@@ -1,142 +1,146 @@
-/**
- * Sneakr.lab - DATASTALGO
- * AI-assisted logo generation from text description
- */
+/** AI-assisted sneaker logo suggestions and preview. */
 
-import { useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useDesign } from '../context/DesignContext';
-import { useSubscription } from '../context/SubscriptionContext';
-import { FREE_AI_GENERATIONS_PER_DAY } from '../context/SubscriptionContext';
-
-/** Generate a logo image as data URL from the prompt (works without external APIs). */
-function generateLogoDataUrl(prompt) {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-
-  const text = prompt.trim().slice(0, 20) || 'Your Logo';
-  ctx.fillStyle = '#1a1a1a';
-  ctx.fillRect(0, 0, size, size);
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(8, 8, size - 16, size - 16);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 28px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, size / 2, size / 2);
-
-  return canvas.toDataURL('image/png');
-}
+import { useUser } from '../context/UserContext';
+import { getLogoUsage, requestLogoHelper } from '../services/api';
 
 export function AIHelper() {
   const { design, setLogo } = useDesign();
-  const {
-    tier,
-    aiGenerationsUsedToday,
-    incrementAiGenerations,
-  } = useSubscription();
+  const { user } = useUser();
+  const userId = user?.id;
+  const [draft, setDraft] = useState(null);
+  const [suggestion, setSuggestion] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [remaining, setRemaining] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState('');
 
-  const [prompt, setPrompt] = useState(design.logoPrompt);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [ideas, setIdeas] = useState([]);
+  const prompt = (draft ?? design.logoPrompt ?? '').trim();
+  const ideas = suggestion?.prompt === prompt ? suggestion.ideas : [];
+  const chosenIdea = ideas[selected];
 
-  const limit = tier === 'premium' ? Infinity : FREE_AI_GENERATIONS_PER_DAY;
-  const remaining = Math.max(0, limit - aiGenerationsUsedToday);
-  const canGenerate = remaining > 0 && prompt.trim().length > 0;
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    getLogoUsage().then((data) => {
+      if (active) setRemaining(data.remaining);
+    }).catch(() => {
+      if (active) setRemaining(null);
+    });
+    return () => { active = false; };
+  }, [userId]);
 
-  const handleGenerate = useCallback(async () => {
-    if (!canGenerate) return;
-    const ok = incrementAiGenerations();
-    if (!ok) {
-      setError('Daily AI limit reached. Upgrade to premium for unlimited generations.');
-      return;
-    }
-    setError(null);
-    setLoading(true);
+  async function run(action) {
+    if (busy || !prompt || remaining?.[action] === 0) return;
+    setError('');
+    setBusy(action);
     try {
-      await new Promise((r) => setTimeout(r, 800));
-      const mockIdeas = [
-        `Logo idea 1: "${prompt}" - minimalist style`,
-        `Logo idea 2: "${prompt}" - bold typography`,
-        `Logo idea 3: "${prompt}" - geometric shape`,
-      ];
-      setIdeas(mockIdeas);
-      const logoDataUrl = generateLogoDataUrl(prompt);
-      setLogo(logoDataUrl, prompt);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'AI generation failed.');
+      const result = await requestLogoHelper(action, prompt, chosenIdea?.description);
+      setRemaining(result.remaining);
+      if (action === 'ideas') {
+        setSuggestion({ prompt, ideas: result.ideas });
+        setSelected(null);
+        setPreview(null);
+      } else {
+        setPreview({ logoUrl: result.logoUrl, prompt });
+      }
+    } catch (err) {
+      setError(err.message);
+      if (err.remaining) setRemaining(err.remaining);
     } finally {
-      setLoading(false);
+      setBusy(null);
     }
-  }, [canGenerate, incrementAiGenerations, prompt, setLogo]);
+  }
 
   return (
-    <section className="card shadow-sm mb-4">
+    <section className="card customizer-panel-card customizer-logo-helper mb-4">
       <div className="card-body">
-        <h2 className="h5 mb-3">2. AI Helper</h2>
-        <p className="text-muted small mb-3">
-          Describe your logo idea in a few words. The AI will suggest ideas and update the mockup.
-        </p>
-
-        <div className="mb-3">
-          <label className="form-label">Logo idea (short description)</label>
-          <input
-            type="text"
-            className="form-control"
-            placeholder="e.g. mountain silhouette, my initials, abstract waves"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-          />
-        </div>
-
-        <div className="mb-3 d-flex align-items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!canGenerate || loading}
-            onClick={handleGenerate}
-          >
-            {loading ? 'Generating…' : 'Generate logo ideas'}
-          </button>
-          <span className="text-muted small">
-            {tier === 'premium'
-              ? 'Unlimited generations'
-              : `${remaining} of ${FREE_AI_GENERATIONS_PER_DAY} left today`}
-          </span>
-        </div>
-
-        {error && (
-          <div className="alert alert-warning small mb-3" role="alert">
-            {error}
-          </div>
+        <h2 className="h6 mb-2">AI Logo Helper</h2>
+        {!user && (
+          <p className="small mb-0">
+            <Link to="/signin" state={{ returnTo: '/customizer' }}>Sign in</Link> to generate logo ideas.
+          </p>
         )}
+        {user && (
+          <>
+            <form onSubmit={(event) => { event.preventDefault(); run('ideas'); }}>
+              <label className="form-label" htmlFor="logo-prompt">Describe your logo</label>
+              <div className="d-flex flex-wrap gap-2">
+                <input
+                  id="logo-prompt"
+                  className="form-control flex-fill"
+                  type="text"
+                  maxLength={240}
+                  placeholder="Example: a mountain silhouette with my initials"
+                  value={draft ?? design.logoPrompt ?? ''}
+                  onChange={(event) => setDraft(event.target.value)}
+                  disabled={Boolean(busy)}
+                  required
+                />
+                <button type="submit" className="btn btn-primary" disabled={!prompt || Boolean(busy) || remaining?.ideas === 0}>
+                  {busy === 'ideas' ? 'Generating ideas…' : 'Generate ideas'}
+                </button>
+              </div>
+            </form>
 
-        {ideas.length > 0 && (
-          <div className="mt-2">
-            <label className="form-label small">AI suggestions</label>
-            <ul className="list-unstyled small text-muted">
-              {ideas.map((idea, i) => (
-                <li key={i}>{idea}</li>
-              ))}
-            </ul>
-          </div>
+            {remaining?.image != null && (
+              <p className="small text-muted mt-2 mb-0">
+                {remaining.ideas} idea requests and {remaining.image} logos left today.
+              </p>
+            )}
+
+            {ideas.length > 0 && (
+              <fieldset className="mt-3">
+                <legend className="h6">Choose a logo idea</legend>
+                {ideas.map((idea, index) => (
+                  <label className="d-flex align-items-start gap-2 mb-2" key={index}>
+                    <input
+                      className="form-check-input"
+                      type="radio"
+                      name="logo-idea"
+                      checked={selected === index}
+                      onChange={() => { setSelected(index); setPreview(null); }}
+                      disabled={Boolean(busy)}
+                    />
+                    <span><strong>{idea.name}</strong><br />{idea.description}</span>
+                  </label>
+                ))}
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() => run('image')}
+                  disabled={!chosenIdea || Boolean(busy) || remaining?.image === 0}
+                >
+                  {busy === 'image' ? 'Generating logo…' : 'Generate selected logo'}
+                </button>
+              </fieldset>
+            )}
+            {error && <p className="alert alert-warning mt-3 mb-0" role="alert">{error}</p>}
+
+            {preview && preview.prompt === prompt && (
+              <div className="d-flex align-items-center flex-wrap gap-3 mt-3">
+                <img className="customizer-logo-image" src={preview.logoUrl} alt="Generated logo preview" />
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() => { setLogo(preview.logoUrl, preview.prompt); setPreview(null); }}
+                >
+                  Apply to shoe
+                </button>
+              </div>
+            )}
+          </>
         )}
 
         {design.logoUrl && (
-          <div className="mt-3">
-            <label className="form-label small">Logo on sneaker</label>
-            <p className="small text-muted mb-1">This logo appears on the 3D mockup.</p>
-            <img
-              src={design.logoUrl}
-              alt="Your logo"
-              className="rounded border"
-              style={{ maxWidth: 80, maxHeight: 80, objectFit: 'contain' }}
-            />
+          <div className="d-flex align-items-center flex-wrap gap-3 mt-3">
+            <img className="customizer-logo-image" src={design.logoUrl} alt="Logo applied to your shoe" />
+            <button className="btn btn-outline-secondary" type="button" onClick={() => setLogo(null, design.logoPrompt)}>
+              Remove logo
+            </button>
           </div>
         )}
       </div>

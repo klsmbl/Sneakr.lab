@@ -6,12 +6,13 @@
 
 import { useRef, useState, Suspense, useEffect, useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { OrbitControls, Environment, Lightformer, useGLTF, Decal, useTexture } from '@react-three/drei';
+import { OrbitControls, Environment, Lightformer, useGLTF, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import { useDesign } from '../context/DesignContext';
 import { getSneakerAsset } from '../data/sneakerModelAssets';
 import { getDesignTexture, getDesignOverrides } from '../utils/designTextures';
 import { getShoePart } from '../utils/shoeParts';
+import { createShoeLogoGeometry } from '../utils/shoeLogo';
 
 /** Target size so every model fits the viewport the same way */
 const NORMALIZED_SIZE = 2;
@@ -20,7 +21,7 @@ function ShoeModel({ asset, modelId, designId, layerColors, logoUrl, hasWatermar
   const { scene } = useGLTF(asset.url);
   const groupRef = useRef(null);
 
-  const { clonedScene, scaleFactor, parts } = useMemo(() => {
+  const { clonedScene, scaleFactor, parts, logoBounds } = useMemo(() => {
     const s = scene.clone();
     const bbox = new THREE.Box3().setFromObject(s);
     const center = new THREE.Vector3();
@@ -28,6 +29,7 @@ function ShoeModel({ asset, modelId, designId, layerColors, logoUrl, hasWatermar
     bbox.getCenter(center);
     bbox.getSize(size);
     s.position.sub(center);
+    s.updateMatrixWorld(true);
     const maxDim = Math.max(size.x, size.y, size.z) || 1;
     const scale = NORMALIZED_SIZE / maxDim;
     
@@ -37,10 +39,10 @@ function ShoeModel({ asset, modelId, designId, layerColors, logoUrl, hasWatermar
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const copies = materials.map((material) => material.clone());
       mesh.material = Array.isArray(mesh.material) ? copies : copies[0];
-      parts.push({ zone: getShoePart(mesh, modelId), materials: copies });
+      parts.push({ mesh, modelMatrix: mesh.matrixWorld.clone(), zone: getShoePart(mesh, modelId), materials: copies });
     });
 
-    return { clonedScene: s, scaleFactor: scale, parts };
+    return { clonedScene: s, scaleFactor: scale, parts, logoBounds: bbox.translate(center.negate()) };
   }, [scene, modelId]);
 
   const pattern = useMemo(() => getDesignTexture(designId), [designId]);
@@ -65,14 +67,6 @@ function ShoeModel({ asset, modelId, designId, layerColors, logoUrl, hasWatermar
   }, [parts, pattern, layerColors, roughness]);
 
   const rotX = asset.rotationX ?? 0;
-  
-  // Find the mesh to apply the decal to (usually the upper)
-  let decalMesh = null;
-  clonedScene.traverse((child) => {
-    if (!decalMesh && child instanceof THREE.Mesh) {
-      decalMesh = child;
-    }
-  });
 
   return (
     <group
@@ -83,8 +77,10 @@ function ShoeModel({ asset, modelId, designId, layerColors, logoUrl, hasWatermar
     >
       <group scale={scaleFactor}>
         <primitive object={clonedScene} />
-        {logoUrl && decalMesh && (
-          <LogoDecal mesh={decalMesh} logoUrl={logoUrl} scaleFactor={scaleFactor} />
+        {logoUrl && (
+          <Suspense fallback={null}>
+            <LogoDecal parts={parts} bounds={logoBounds} logoUrl={logoUrl} />
+          </Suspense>
         )}
       </group>
       {hasWatermark && (
@@ -97,22 +93,23 @@ function ShoeModel({ asset, modelId, designId, layerColors, logoUrl, hasWatermar
   );
 }
 
-function LogoDecal({ mesh, logoUrl }) {
+function LogoDecal({ parts, bounds, logoUrl }) {
   const texture = useTexture(logoUrl);
+  const geometries = useMemo(() => createShoeLogoGeometry(parts, bounds), [parts, bounds]);
+  useEffect(() => () => geometries.forEach((geometry) => geometry.dispose()), [geometries]);
+  useEffect(() => {
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+  }, [texture]);
+
   return (
-    <Decal
-      mesh={mesh}
-      position={[0.3, 0.4, 0.2]} // Approximate position for side logo
-      rotation={[0, 0, 0]}
-      scale={[0.3, 0.3, 0.3]}
-    >
-      <meshBasicMaterial
-        map={texture}
-        transparent
-        polygonOffset
-        polygonOffsetFactor={-1}
-      />
-    </Decal>
+    <>
+      {geometries.map((geometry) => (
+        <mesh geometry={geometry} key={geometry.uuid} renderOrder={1}>
+          <meshBasicMaterial map={texture} transparent depthWrite={false} alphaTest={0.03} polygonOffset polygonOffsetFactor={-2} toneMapped={false} />
+        </mesh>
+      ))}
+    </>
   );
 }
 

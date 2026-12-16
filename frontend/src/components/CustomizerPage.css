@@ -161,6 +161,23 @@
   animation: revealPanel 220ms ease;
 }
 
+.customizer-logo-helper {
+  grid-column: 1 / -1;
+}
+
+.customizer-logo-helper #logo-prompt {
+  width: auto;
+  min-width: min(100%, 15rem);
+}
+
+.customizer-logo-image {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #f4f7fd;
+}
+
 .customizer-bottom-panel__menu-row {
   display: flex;
   justify-content: space-between;

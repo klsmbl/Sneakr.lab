@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from . import views
+from .logo_views import logo_helper
 
 # Create a router and register ViewSets
 router = DefaultRouter()
@@ -19,6 +20,7 @@ urlpatterns = [
     path('auth/profile/', views.user_profile, name='user-profile'),
     
     # Virtual Try-On
+    path('logo-helper/', logo_helper, name='logo-helper'),
     path('virtual-tryon/', views.virtualTryOn, name='virtual-try-on'),
     path('tryon/', views.virtualTryOn, name='virtual-try-on-legacy'),
     

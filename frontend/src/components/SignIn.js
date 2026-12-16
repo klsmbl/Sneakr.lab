@@ -38,7 +38,7 @@ export function SignIn() {
   const navigate = useNavigate();
   const { returnTo, paymentToken } = useLocation().state || {};
   let destination = '/';
-  if (['/checkout', '/subscription'].includes(returnTo)) {
+  if (['/checkout', '/subscription', '/customizer'].includes(returnTo)) {
     destination = returnTo;
   } else if (['/paypal/return/checkout', '/paypal/return/subscription'].includes(returnTo) && paymentToken) {
     destination = `${returnTo}?${new URLSearchParams({ token: paymentToken })}`;
