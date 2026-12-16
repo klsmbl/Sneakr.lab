@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useSubscription } from '../context/SubscriptionContext';
-import { SNEAKER_MODELS } from '../data/sneakerOptions';
+import { FREE_MODEL, SNEAKER_MODELS } from '../data/sneakerOptions';
 import { StepIndicator } from './StepIndicator';
 import { AnimatedBackground } from './AnimatedBackground';
 import Footer from '../Footer';
@@ -38,7 +38,8 @@ export function ShoeSelectionPage() {
         <div className="selection-page__header">
           <h1 className="selection-page__title">Choose Your Shoe</h1>
           <p className="selection-page__subtitle">
-            Select a silhouette to begin your custom design journey
+            {canAccessAllModels() ? 'Choose any model to customize.' :
+              `Customize ${FREE_MODEL.name} for free. Premium unlocks all models.`}
           </p>
         </div>
 
@@ -62,11 +63,9 @@ export function ShoeSelectionPage() {
                   <p className="shoe-card__desc">{model.description}</p>
                   <button
                     className={`shoe-card__btn${isLocked ? ' shoe-card__btn--locked' : ''}`}
-                    onClick={() =>
-                      isLocked ? navigate('/subscription') : handleSelect(model)
-                    }
+                    onClick={() => handleSelect(model)}
                   >
-                    {isLocked ? '🔒 Unlock Premium' : 'Select'}
+                    {isLocked ? 'Preview Premium Model' : 'Select'}
                   </button>
                 </div>
               </div>

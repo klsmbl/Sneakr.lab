@@ -153,9 +153,12 @@ function Scene({ modelId, designId, layerColors, logoUrl, showWatermark }) {
   );
 }
 
-export function Mockup3D({ onCaptureReady, minimal = false, embedded = false, modelId }) {
-  const { design } = useDesign();
-  const previewModelId = modelId ?? design.modelId;
+const STOCK_PREVIEW = { designId: 'plain', layerColors: { accent: '#FFFFFF' }, logoUrl: null };
+
+export function Mockup3D({ onCaptureReady, minimal = false, embedded = false, modelId, stockPreview = false }) {
+  const { design: currentDesign } = useDesign();
+  const previewModelId = modelId ?? currentDesign.modelId;
+  const design = stockPreview ? STOCK_PREVIEW : currentDesign;
   const showWatermark = false;
   const containerRef = useRef(null);
   const canvasRef = useRef(null);

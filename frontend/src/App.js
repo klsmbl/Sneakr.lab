@@ -13,7 +13,7 @@ import { ConfirmSelectionPage } from './components/ConfirmSelectionPage';
 import { SignIn } from './components/SignIn';
 import { SubscriptionPage } from './components/SubscriptionPage';
 import { UserProvider } from './context/UserContext';
-import { SubscriptionProvider } from './context/SubscriptionContext';
+import { SubscriptionProvider, useSubscription } from './context/SubscriptionContext';
 import { CartProvider } from './context/CartContext';
 import { DesignProvider } from './context/DesignContext';
 import RefundPolicy from './pages/RefundPolicy';
@@ -92,17 +92,22 @@ function AppRoutes() {
   );
 }
 
+function StudioProviders({ children }) {
+  const { canAccessAllModels } = useSubscription();
+  return <DesignProvider allModels={canAccessAllModels()}>{children}</DesignProvider>;
+}
+
 function App() {
   return (
     <UserProvider>
       <SubscriptionProvider>
-        <DesignProvider>
+        <StudioProviders>
           <CartProvider>
             <Router>
               <AppRoutes />
             </Router>
           </CartProvider>
-        </DesignProvider>
+        </StudioProviders>
       </SubscriptionProvider>
     </UserProvider>
   );

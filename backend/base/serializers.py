@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 from django.contrib.auth.models import User
 from django.db import transaction
 from .models import UserProfile, Design, Payment, Order, FAQ
@@ -63,7 +64,31 @@ class SignInSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
 
 
+# Air Force 1 uses the original asset ID in existing saved designs.
+FREE_MODEL_ID = 'adidas-samba'
+MODEL_NAMES = {
+    FREE_MODEL_ID: 'Air Force 1',
+    'nike-alphafly': 'Nike Air Zoom Alphafly',
+    'jordan1': 'Air Jordan 1 Retro High OG',
+    'converse-chuck': 'Converse Chuck Taylor All Star',
+}
+
+
 class DesignSerializer(serializers.ModelSerializer):
+    def validate_design(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('Expected a sneaker design.')
+        model_id = value.get('modelId')
+        if model_id in ('airforce', 'airforce-new'):
+            model_id = FREE_MODEL_ID
+        if not isinstance(model_id, str) or model_id not in MODEL_NAMES:
+            raise serializers.ValidationError('Select a supported sneaker model.')
+        if model_id != FREE_MODEL_ID:
+            user = self.context['request'].user
+            if not UserProfile.objects.filter(user=user, subscription='premium').exists():
+                raise PermissionDenied({'error': 'Free accounts can customize Air Force 1. Upgrade to unlock all models.'})
+        return {**value, 'modelId': model_id, 'modelName': MODEL_NAMES[model_id]}
+
     class Meta:
         model = Design
         fields = ['id', 'design', 'created_at', 'updated_at']

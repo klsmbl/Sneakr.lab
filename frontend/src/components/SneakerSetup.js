@@ -3,6 +3,7 @@
  * Step 1: Sneaker model and design selection
  */
 
+import { Link } from 'react-router-dom';
 import { useDesign } from '../context/DesignContext';
 import { useSubscription } from '../context/SubscriptionContext';
 import { getSneakerModel, SNEAKER_MODELS } from '../data/sneakerOptions';
@@ -18,17 +19,18 @@ export function SneakerSetup() {
     <section className="card shadow-sm mb-4 customizer-panel-card">
       <div className="card-body">
         <h2 className="h6 mb-2">Model</h2>
-        <p className="text-muted small mb-3">Choose your base silhouette.</p>
+        {canAccessAllModels() ? (
+          <p className="text-muted small mb-3">Choose your base silhouette.</p>
+        ) : (
+          <p className="small mb-3">{selectedModel.name} is included free. <Link to="/subscription">Unlock all models</Link></p>
+        )}
 
-        <div className="mb-3">
+        {models.length > 1 && <div className="mb-3">
           <label className="form-label small text-muted mb-2">Shoe Model</label>
           <select
             className="form-select"
             value={selectedModel?.id ?? design.modelId}
-            onChange={(e) => {
-              const m = SNEAKER_MODELS.find((x) => x.id === e.target.value);
-              if (m) setModel(m.id, m.name);
-            }}
+            onChange={(e) => setModel(e.target.value)}
           >
             {models.map((m) => (
               <option key={m.id} value={m.id}>
@@ -36,7 +38,7 @@ export function SneakerSetup() {
               </option>
             ))}
           </select>
-        </div>
+        </div>}
       </div>
     </section>
   );

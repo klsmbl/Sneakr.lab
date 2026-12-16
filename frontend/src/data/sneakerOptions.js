@@ -70,7 +70,7 @@ export const SNEAKER_MODELS = [
     description: 'A performance-focused line built around Nike\'s Zoom Air cushioning technology. Designed primarily for running and athletic use, the Zoom unit provides responsive, low-profile energy return. Popular models include the Pegasus and Tempo NEXT%.',
     category: 'Performance',
     icon: '⚡',
-    premiumOnly: false,
+    premiumOnly: true,
     colorZones: NIKE_AIR_ZOOM_COLOR_ZONES,
   },
   {
@@ -88,7 +88,7 @@ export const SNEAKER_MODELS = [
     description: 'Originally released in 1985 as Michael Jordan\'s first signature shoe, the AJ1 High OG is a cultural landmark. The "OG" designation means it closely follows the original colorways and construction. Highly sought-after on the resale market, especially in classic colorways like Chicago and Bred.',
     category: 'Basketball',
     icon: '🏀',
-    premiumOnly: false,
+    premiumOnly: true,
     colorZones: JORDAN1_COLOR_ZONES,
   },
   {
@@ -97,10 +97,12 @@ export const SNEAKER_MODELS = [
     description: 'A true vintage classic dating back to 1917, making it one of the oldest sneaker designs still in production. The canvas upper, rubber toe cap, and ankle patch are instantly recognizable. Beloved for its simplicity, versatility, and counter-culture roots.',
     category: 'Streetwear',
     icon: '🛹',
-    premiumOnly: false,
+    premiumOnly: true,
     colorZones: CONVERSE_COLOR_ZONES,
   },
 ];
+
+export const FREE_MODEL = SNEAKER_MODELS.find(model => !model.premiumOnly);
 
 export function getSneakerModel(modelId) {
   const id = modelId === 'airforce' || modelId === 'airforce-new' ? 'adidas-samba' : modelId;

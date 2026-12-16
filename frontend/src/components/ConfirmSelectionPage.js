@@ -3,7 +3,8 @@ import { useDesign } from '../context/DesignContext';
 import { StepIndicator } from './StepIndicator';
 import { AnimatedBackground } from './AnimatedBackground';
 import { Mockup3D } from './Mockup3D';
-import { getSneakerModel, SNEAKER_MODELS } from '../data/sneakerOptions';
+import { FREE_MODEL, getSneakerModel } from '../data/sneakerOptions';
+import { useSubscription } from '../context/SubscriptionContext';
 import './LandingPage.css';
 import './ConfirmSelectionPage.css';
 
@@ -12,10 +13,13 @@ export function ConfirmSelectionPage() {
   const [searchParams] = useSearchParams();
   const { setModel } = useDesign();
 
-  const model = getSneakerModel(searchParams.get('model')) || SNEAKER_MODELS[0];
+  const { canAccessAllModels } = useSubscription();
+  const model = getSneakerModel(searchParams.get('model')) || FREE_MODEL;
+  const locked = model.premiumOnly && !canAccessAllModels();
 
   const handleProceed = () => {
-    setModel(model.id, model.name);
+    if (locked) return navigate('/subscription');
+    setModel(model.id);
     navigate('/customizer');
   };
 
@@ -42,7 +46,7 @@ export function ConfirmSelectionPage() {
         <div className="confirm-page__content">
           {/* Left: 3D model preview */}
           <div className="confirm-page__preview">
-            <Mockup3D modelId={model.id} />
+            <Mockup3D modelId={model.id} stockPreview={locked} />
           </div>
 
           {/* Right: info + actions */}
@@ -51,9 +55,9 @@ export function ConfirmSelectionPage() {
             <h1 className="confirm-page__name">{model.name}</h1>
             <p className="confirm-page__desc">{model.description}</p>
 
-            {model.premiumOnly && (
+            {locked && (
               <div className="confirm-page__premium-note">
-                ⭐ Premium Model — Unlocks all customization features
+                Upgrade to customize this model or choose {FREE_MODEL.name} for free.
               </div>
             )}
 
@@ -68,7 +72,7 @@ export function ConfirmSelectionPage() {
                 className="confirm-page__btn confirm-page__btn--proceed"
                 onClick={handleProceed}
               >
-                Proceed to Customize →
+                {locked ? 'Unlock Premium' : 'Proceed to Customize →'}
               </button>
             </div>
           </div>
