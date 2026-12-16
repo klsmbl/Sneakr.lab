@@ -1,18 +1,20 @@
 /**
  * Sneakr.lab - Virtual Try-On Page
- * Allows users to upload their photo and see how the shoe looks on them
+ * Captures or uploads a photo for a sneaker preview.
  */
 
 import { useState, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mockup3D } from './Mockup3D';
+import { TryOnCamera } from './TryOnCamera';
 import { requestVirtualTryOn } from '../services/api';
 import './TryOnPage.css';
 
 export function TryOnPage() {
   const navigate = useNavigate();
   const [personImage, setPersonImage] = useState(null);
-  const [personImagePreview, setPersonImagePreview] = useState(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [readingPhoto, setReadingPhoto] = useState(false);
   const [resultImage, setResultImage] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -26,15 +28,22 @@ export function TryOnPage() {
     setCaptureFunction(() => captureFunc);
   }, []);
 
+  const selectPhoto = useCallback((image) => {
+    setPersonImage(image);
+    setResultImage(null);
+    setError(null);
+    setCameraOpen(false);
+  }, []);
+
   const handlePersonImageUpload = (e) => {
     const file = e.target.files[0];
+    e.target.value = '';
     if (file) {
+      setReadingPhoto(true);
       const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64 = reader.result;
-        setPersonImage(base64);
-        setPersonImagePreview(base64);
-      };
+      reader.onload = () => selectPhoto(reader.result);
+      reader.onerror = () => setError('Could not read this photo. Try another image.');
+      reader.onloadend = () => setReadingPhoto(false);
       reader.readAsDataURL(file);
     }
   };
@@ -43,7 +52,7 @@ export function TryOnPage() {
     const currentShoeImage = captureFunction ? captureFunction() : shoeImage;
 
     if (!personImage || !currentShoeImage) {
-      setError('Please upload your photo first!');
+      setError('Select a photo and a sneaker design first.');
       return;
     }
 
@@ -106,8 +115,7 @@ export function TryOnPage() {
 
       <div className="tryon-intro mb-4 mb-lg-5">
         <p className="mb-0">
-          Upload your photo, then generate a realistic preview of your custom sneaker on-foot.
-          Optimized for clean, front-facing images and natural lighting.
+          Take a photo or upload one to preview your custom sneakers. Keep both feet in view.
         </p>
       </div>
 
@@ -136,30 +144,38 @@ export function TryOnPage() {
 
           <div className="tryon-panel mb-4 mb-lg-0">
             <div className="tryon-panel__head">
-              <h5 className="mb-1">Upload Your Photo</h5>
+              <h5 className="mb-1">Your Photo</h5>
               <p className="mb-0">
-                Use a full-body or lower-body photo for best placement accuracy.
+                Your photo stays on this device until you select Generate Try-On Preview.
               </p>
             </div>
             <div className="tryon-panel__body">
-              <div className="tryon-upload-grid mb-3">
-                <span>1. Bright lighting</span>
-                <span>2. Clear legs or shoes visible</span>
-                <span>3. Minimal motion blur</span>
-              </div>
+              {cameraOpen ? (
+                <TryOnCamera onCapture={selectPhoto} onClose={() => setCameraOpen(false)} />
+              ) : (
+                <div className="tryon-photo-actions mb-3">
+                  <button type="button" disabled={loading || readingPhoto} onClick={() => {
+                    setError(null);
+                    setCameraOpen(true);
+                  }}>
+                    {personImage ? 'Retake Photo' : 'Open Camera'}
+                  </button>
+                  <button type="button" disabled={loading || readingPhoto} onClick={() => fileInputRef.current.click()}>
+                    {readingPhoto ? 'Reading…' : 'Upload Photo'}
+                  </button>
+                  {personImage && (
+                    <button type="button" disabled={loading || readingPhoto} onClick={() => selectPhoto(null)}>
+                      Remove Photo
+                    </button>
+                  )}
+                  <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={handlePersonImageUpload} />
+                </div>
+              )}
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handlePersonImageUpload}
-                className="form-control tryon-file-input mb-3"
-              />
-
-              {personImagePreview && (
+              {!cameraOpen && personImage && (
                 <div className="person-preview mb-3">
                   <img
-                    src={personImagePreview}
+                    src={personImage}
                     alt="Your photo"
                     className="img-fluid"
                   />
@@ -169,7 +185,7 @@ export function TryOnPage() {
               <button
                 className="tryon-generate-btn w-100"
                 onClick={handleTryOn}
-                disabled={loading || !personImage || !shoeImage}
+                disabled={loading || readingPhoto || cameraOpen || !personImage || !shoeImage}
               >
                 {loading ? (
                   <>
@@ -243,7 +259,7 @@ export function TryOnPage() {
               {!resultImage && !loading && (
                 <div className="tryon-empty text-center py-5">
                   <p className="mb-2">Your try-on result will appear here</p>
-                  <span>Upload your photo and press Generate Try-On Preview.</span>
+                  <span>Take or upload a photo and press Generate Try-On Preview.</span>
                 </div>
               )}
             </div>
