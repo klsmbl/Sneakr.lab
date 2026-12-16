@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useUser } from '../context/UserContext';
 import { useCart } from '../context/CartContext';
+import { describeMaterials } from '../data/shoeMaterials';
 import {
   createCheckoutOrder,
   captureCheckoutOrder,
@@ -81,8 +82,8 @@ export default function CheckoutPage() {
     return createCheckoutOrder({
       shippingMethod,
       expectedTotal: total.toFixed(2),
-      items: items.map(({ modelName, designName, size, quantity, layerColors, logoPrompt }) => ({
-        modelName, designName: designName ?? '', size, quantity, layerColors, logoPrompt,
+      items: items.map(({ modelName, designName, size, quantity, layerColors, layerMaterials, logoPrompt }) => ({
+        modelName, designName: designName ?? '', size, quantity, layerColors, layerMaterials, logoPrompt,
       })),
       ...formData,
     });
@@ -305,6 +306,9 @@ export default function CheckoutPage() {
                 </div>
                 <div>
                   <p className="summary-product__name">{item.modelName}</p>
+                  {Object.keys(item.layerMaterials || {}).length > 0 && (
+                    <p className="summary-product__meta">{describeMaterials(item.layerMaterials, item.modelId)}</p>
+                  )}
                   {item.designName && (
                     <p className="summary-product__meta">Design: {item.designName}</p>
                   )}

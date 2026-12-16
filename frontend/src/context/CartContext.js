@@ -29,12 +29,15 @@ function getCartFingerprint(item) {
     .map(([part, color]) => `${part}:${color}`)
     .join('|');
 
+  const finishes = Object.entries(item.layerMaterials || {})
+    .sort(([a], [b]) => a.localeCompare(b));
   return [
     item.modelId,
     item.designId,
     item.size,
     item.logoPrompt || '',
     colorKey,
+    ...(finishes.length ? [JSON.stringify(finishes)] : []),
   ].join('::');
 }
 

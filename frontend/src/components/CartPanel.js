@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
+import { describeMaterials } from '../data/shoeMaterials';
 import { SHOE_UNIT_PRICE } from '../data/checkoutPricing';
 import './CartPanel.css';
 
@@ -7,7 +8,8 @@ function formatCustomization(item) {
   const colorEntries = Object.entries(item.layerColors || {}).slice(0, 3);
   const colorSummary = colorEntries.map(([part, color]) => `${part}: ${color}`).join(' · ');
   const logoSummary = item.logoPrompt ? `Logo: ${item.logoPrompt}` : 'No logo';
-  return `${item.designName} · ${logoSummary}${colorSummary ? ` · ${colorSummary}` : ''}`;
+  return [item.designName, describeMaterials(item.layerMaterials, item.modelId), logoSummary, colorSummary]
+    .filter(Boolean).join(' · ');
 }
 
 function CartItem({ item, onRemove, onQtyChange }) {

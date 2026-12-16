@@ -5,6 +5,7 @@
 
 import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 import { FREE_COLORS, FREE_MODEL, getSneakerModel } from '../data/sneakerOptions';
+import { materialsForModel } from '../data/shoeMaterials';
 
 const DESIGN_STORAGE_KEY = 'sneakr_current_design';
 
@@ -40,6 +41,7 @@ const DEFAULT_DESIGN = {
   modelName: FREE_MODEL.name,
   accentColor: '#FFFFFF',
   layerColors: DEFAULT_LAYER_COLORS,
+  layerMaterials: {},
   designId: 'plain',
   designName: 'Plain',
   logoUrl: null,
@@ -55,6 +57,7 @@ function restoreDesign(saved, storedModelId) {
     ...saved,
     modelId: model.id,
     modelName: model.name,
+    layerMaterials: materialsForModel(model.id, saved?.layerMaterials),
     layerColors: {
       ...DEFAULT_LAYER_COLORS,
       accent: saved?.accentColor || DEFAULT_LAYER_COLORS.accent,
@@ -80,7 +83,7 @@ function applyPalette(candidate, unlimited) {
   };
 }
 
-export function DesignProvider({ children, allModels = false, unlimitedColors = false }) {
+export function DesignProvider({ children, allModels = false, unlimitedColors = false, premiumMaterials = false }) {
   const [draft, setDraft] = useState(() => {
     const storedModelId = localStorage.getItem('sneakr_selected_model');
 
@@ -96,9 +99,13 @@ export function DesignProvider({ children, allModels = false, unlimitedColors = 
   });
 
   // Keep a Premium draft intact while the account is being restored.
-  const accessibleDesign = useCallback((candidate) => (
-    allModels || candidate.modelId === FREE_MODEL.id ? applyPalette(candidate, unlimitedColors) : DEFAULT_DESIGN
-  ), [allModels, unlimitedColors]);
+  const accessibleDesign = useCallback((candidate) => {
+    if (!allModels && candidate.modelId !== FREE_MODEL.id) return DEFAULT_DESIGN;
+    const design = applyPalette(candidate, unlimitedColors);
+    return !premiumMaterials && Object.keys(design.layerMaterials).length
+      ? { ...design, layerMaterials: {} }
+      : design;
+  }, [allModels, unlimitedColors, premiumMaterials]);
   const design = useMemo(() => accessibleDesign(draft), [accessibleDesign, draft]);
   const setDesignState = useCallback((update) => {
     setDraft(current => update(accessibleDesign(current)));
@@ -114,7 +121,10 @@ export function DesignProvider({ children, allModels = false, unlimitedColors = 
   const setModel = useCallback((modelId) => {
     const model = getSneakerModel(modelId);
     if (!model || (model.premiumOnly && !allModels)) return;
-    setDesignState(d => ({ ...d, modelId: model.id, modelName: model.name }));
+    setDesignState(d => ({
+      ...d, modelId: model.id, modelName: model.name,
+      layerMaterials: materialsForModel(model.id, d.layerMaterials),
+    }));
   }, [allModels, setDesignState]);
 
   const setAccentColor = useCallback((accentColor) => {
@@ -129,6 +139,14 @@ export function DesignProvider({ children, allModels = false, unlimitedColors = 
       layerColors: { ...d.layerColors, [part]: color },
     }));
   }, [setDesignState, unlimitedColors]);
+
+  const setLayerMaterial = useCallback((part, finish) => {
+    if (!premiumMaterials) return;
+    setDesignState(d => ({
+      ...d,
+      layerMaterials: materialsForModel(d.modelId, { ...d.layerMaterials, [part]: finish }),
+    }));
+  }, [premiumMaterials, setDesignState]);
 
   const setDesign = useCallback((designId, designName) => {
     setDesignState((d) => ({ ...d, designId, designName }));
@@ -154,7 +172,9 @@ export function DesignProvider({ children, allModels = false, unlimitedColors = 
 
   const value = {
     design,
-    colorsAdjusted: draft !== design && draft.modelId === design.modelId,
+    colorsAdjusted: draft.layerColors !== design.layerColors && draft.modelId === design.modelId,
+    materialsAdjusted: draft.layerMaterials !== design.layerMaterials && draft.modelId === design.modelId,
+    setLayerMaterial,
     setModel,
     setAccentColor,
     setLayerColor,

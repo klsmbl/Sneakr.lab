@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUser } from '../context/UserContext';
 import { useSubscription } from '../context/SubscriptionContext';
+import { describeMaterials } from '../data/shoeMaterials';
 import { getOrderHistory } from '../services/api';
 import Footer from '../Footer';
 import './AccountPage.css';
@@ -162,7 +163,12 @@ export default function AccountPage() {
                   <article className="account-card account-order-card" key={order.id}>
                     <h3>{order.line_items?.length > 1 ? 'Custom Sneaker Order' : order.model_name || 'Custom Sneaker Order'}</h3>
                     {order.line_items?.map((item, index) => (
-                      <p key={index}>{item.model_name} &middot; Size {item.size} &middot; Quantity {item.quantity}</p>
+                      <p key={index}>
+                        {item.model_name} &middot; Size {item.size} &middot; Quantity {item.quantity}
+                        {Object.keys(item.layer_materials || {}).length > 0 && (
+                          <><br />{describeMaterials(item.layer_materials, item.model_name)}</>
+                        )}
+                      </p>
                     ))}
                     <p>Order ID: {order.paypal_order_id || order.id}</p>
                     <p>

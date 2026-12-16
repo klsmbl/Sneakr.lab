@@ -47,6 +47,7 @@ function CustomizerLayout() {
     designId: design.designId,
     designName: design.designName,
     layerColors: { ...design.layerColors },
+    layerMaterials: { ...design.layerMaterials },
     logoPrompt: design.logoPrompt,
     size,
     quantity,

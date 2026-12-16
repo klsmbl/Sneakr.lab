@@ -7,6 +7,25 @@ import * as THREE from 'three';
 
 const TEX_SIZE = 256;
 
+// Repeatable grain keeps the same surface when reopening a saved design.
+export function makeMaterialGrain(finish) {
+  const size = finish === 'suede' ? 256 : 128;
+  const pixels = new Uint8Array(size * size);
+  let seed = 37;
+  for (let i = 0; i < pixels.length; i++) {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    pixels[i] = seed >>> 24;
+  }
+  const texture = new THREE.DataTexture(pixels, size, size, THREE.RedFormat);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.setScalar(finish === 'suede' ? 4 : 2);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function makeCanvasTexture(draw) {
   const canvas = document.createElement('canvas');
   canvas.width = TEX_SIZE;

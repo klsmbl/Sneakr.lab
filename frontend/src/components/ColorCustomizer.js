@@ -5,13 +5,15 @@
 
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { FINISHES } from '../data/shoeMaterials';
 import { useDesign } from '../context/DesignContext';
 import { useSubscription } from '../context/SubscriptionContext';
 import { FREE_COLORS, PREMIUM_COLORS, getSneakerModel } from '../data/sneakerOptions';
 
 export function ColorCustomizer() {
-  const { design, setLayerColor, colorsAdjusted } = useDesign();
-  const { canUseUnlimitedColors } = useSubscription();
+  const { design, setLayerColor, colorsAdjusted, setLayerMaterial, materialsAdjusted } = useDesign();
+  const { canUseUnlimitedColors, canUsePremiumMaterials } = useSubscription();
+  const premiumMaterials = canUsePremiumMaterials();
   const [preferredZone, setSelectedZone] = useState('upper');
 
   // Get color zones for current model
@@ -24,6 +26,7 @@ export function ColorCustomizer() {
   const selectedZoneIndex = Math.max(0, COLOR_ZONES.findIndex((z) => z.id === preferredZone));
   const selectedZoneInfo = COLOR_ZONES[selectedZoneIndex];
   const selectedZone = selectedZoneInfo.id;
+  const material = design.layerMaterials[selectedZone] || 'standard';
   const selectedZoneColor = (design.layerColors[selectedZone] || '#FFFFFF').toUpperCase();
 
   const moveZone = (direction) => {
@@ -120,6 +123,28 @@ export function ColorCustomizer() {
             </p>
           )}
         </div>
+        <fieldset className="border-top mt-3 pt-3">
+          <legend className="h6">Material for {selectedZoneInfo.label}</legend>
+          <div className="finish-grid">
+            {FINISHES.map(({ id, label }) => {
+              const locked = id !== 'standard' && !premiumMaterials;
+              return (
+                <button key={id} type="button" disabled={locked}
+                  aria-pressed={material === id}
+                  onClick={() => setLayerMaterial(selectedZone, id)}>
+                  <span aria-hidden="true" className={`finish-sample finish-sample--${id}`} />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {materialsAdjusted && (
+            <p role="status" className="small mt-2 mb-0">This copy uses Standard. Your saved finishes are preserved.</p>
+          )}
+          {!premiumMaterials && (
+            <Link className="small d-inline-block mt-2" to="/subscription">Unlock all materials with Premium</Link>
+          )}
+        </fieldset>
       </div>
     </section>
   );

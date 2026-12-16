@@ -5,6 +5,7 @@
 
 import { useState, useEffect } from 'react';
 import { useDesign } from '../context/DesignContext';
+import { describeMaterials } from '../data/shoeMaterials';
 import { FREE_SAVED_DESIGNS_LIMIT, useSubscription } from '../context/SubscriptionContext';
 import { saveDesign, getSavedDesigns, getDesign } from '../services/api';
 import { useUser } from '../context/UserContext';
@@ -202,6 +203,9 @@ export function SaveExport({ captureFunction }) {
                   </button>
                   <span className="text-muted">
                     {item.design.modelName} · {item.design.designName} · {new Date(item.created_at).toLocaleDateString()}
+                    {Object.keys(item.design.layerMaterials || {}).length > 0 && (
+                      <><br />{describeMaterials(item.design.layerMaterials, item.design.modelId)}</>
+                    )}
                   </span>
                 </li>
               ))}

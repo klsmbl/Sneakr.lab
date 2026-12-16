@@ -10,14 +10,15 @@ import { OrbitControls, Environment, Lightformer, useGLTF, useTexture } from '@r
 import * as THREE from 'three';
 import { useDesign } from '../context/DesignContext';
 import { getSneakerAsset } from '../data/sneakerModelAssets';
-import { getDesignTexture, getDesignOverrides } from '../utils/designTextures';
+import { getDesignTexture, getDesignOverrides, makeMaterialGrain } from '../utils/designTextures';
+import { FINISHES } from '../data/shoeMaterials';
 import { getShoePart } from '../utils/shoeParts';
 import { createShoeLogoGeometry } from '../utils/shoeLogo';
 
 /** Target size so every model fits the viewport the same way */
 const NORMALIZED_SIZE = 2;
 
-function ShoeModel({ asset, modelId, designId, layerColors, logoUrl, hasWatermark }) {
+function ShoeModel({ asset, modelId, designId, layerColors, layerMaterials, logoUrl, hasWatermark }) {
   const { scene } = useGLTF(asset.url);
   const groupRef = useRef(null);
 
@@ -39,13 +40,23 @@ function ShoeModel({ asset, modelId, designId, layerColors, logoUrl, hasWatermar
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const copies = materials.map((material) => material.clone());
       mesh.material = Array.isArray(mesh.material) ? copies : copies[0];
-      parts.push({ mesh, modelMatrix: mesh.matrixWorld.clone(), zone: getShoePart(mesh, modelId), materials: copies });
+      parts.push({
+        mesh, modelMatrix: mesh.matrixWorld.clone(), zone: getShoePart(mesh, modelId),
+        materials: copies, originals: materials,
+      });
     });
 
     return { clonedScene: s, scaleFactor: scale, parts, logoBounds: bbox.translate(center.negate()) };
   }, [scene, modelId]);
 
   const pattern = useMemo(() => getDesignTexture(designId), [designId]);
+  const grains = useMemo(() => {
+    const selected = Object.values(layerMaterials || {});
+    return Object.fromEntries(FINISHES
+      .filter(f => f.grain && selected.includes(f.id))
+      .map(f => [f.id, makeMaterialGrain(f.id)]));
+  }, [layerMaterials]);
+  useEffect(() => () => Object.values(grains).forEach(texture => texture.dispose()), [grains]);
   const { roughness = 0.6 } = getDesignOverrides(designId, layerColors.accent);
 
   useEffect(() => () => pattern?.dispose(), [pattern]);
@@ -54,17 +65,25 @@ function ShoeModel({ asset, modelId, designId, layerColors, logoUrl, hasWatermar
   }, [parts]);
 
   useEffect(() => {
-    parts.forEach(({ zone, materials }) => {
-      materials.forEach((material) => {
+    parts.forEach(({ zone, materials, mesh, originals }) => {
+      const finish = FINISHES.find(f => f.id === layerMaterials?.[zone]);
+      materials.forEach((material, index) => {
+        const original = originals[index];
         material.color.set(layerColors[zone] || '#ffffff');
         material.map = pattern;
         material.vertexColors = false;
-        material.roughness = roughness;
-        material.metalness = 0.1;
+        material.roughness = finish?.roughness ?? roughness;
+        material.metalness = finish?.metalness ?? 0.1;
+        const grain = mesh.geometry.attributes.uv && grains[finish?.id];
+        material.normalMap = grain ? null : original.normalMap;
+        material.bumpMap = grain || original.bumpMap;
+        material.bumpScale = grain ? finish.grain : original.bumpScale;
+        material.roughnessMap = finish ? null : original.roughnessMap;
+        material.metalnessMap = finish ? null : original.metalnessMap;
         material.needsUpdate = true;
       });
     });
-  }, [parts, pattern, layerColors, roughness]);
+  }, [parts, pattern, layerColors, layerMaterials, grains, roughness]);
 
   const rotX = asset.rotationX ?? 0;
 
@@ -113,7 +132,7 @@ function LogoDecal({ parts, bounds, logoUrl }) {
   );
 }
 
-function Scene({ modelId, designId, layerColors, logoUrl, showWatermark }) {
+function Scene({ modelId, designId, layerColors, layerMaterials, logoUrl, showWatermark }) {
   const asset = getSneakerAsset(modelId);
 
   return (
@@ -133,6 +152,7 @@ function Scene({ modelId, designId, layerColors, logoUrl, showWatermark }) {
           modelId={modelId}
           designId={designId}
           layerColors={layerColors}
+          layerMaterials={layerMaterials}
           logoUrl={logoUrl}
           hasWatermark={showWatermark}
         />
@@ -203,6 +223,7 @@ export function Mockup3D({ onCaptureReady, minimal = false, embedded = false, mo
               modelId={previewModelId}
               designId={design.designId}
               layerColors={design.layerColors}
+              layerMaterials={design.layerMaterials}
               logoUrl={design.logoUrl}
               showWatermark={showWatermark}
             />

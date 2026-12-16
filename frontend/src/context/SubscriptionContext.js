@@ -50,6 +50,7 @@ export function SubscriptionProvider({ children }) {
     canExportHD: () => tier === 'premium',
     canRemoveWatermark: () => tier === 'premium',
     canUseUnlimitedColors: () => tier === 'premium',
+    canUsePremiumMaterials: () => tier === 'premium',
     canAccessAllModels: () => tier === 'premium',
     canDuplicateDesigns: () => tier === 'premium',
     loading

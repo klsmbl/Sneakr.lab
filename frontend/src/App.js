@@ -93,9 +93,13 @@ function AppRoutes() {
 }
 
 function StudioProviders({ children }) {
-  const { canAccessAllModels, canUseUnlimitedColors } = useSubscription();
+  const { canAccessAllModels, canUseUnlimitedColors, canUsePremiumMaterials } = useSubscription();
   return (
-    <DesignProvider allModels={canAccessAllModels()} unlimitedColors={canUseUnlimitedColors()}>
+    <DesignProvider
+      allModels={canAccessAllModels()}
+      unlimitedColors={canUseUnlimitedColors()}
+      premiumMaterials={canUsePremiumMaterials()}
+    >
       {children}
     </DesignProvider>
   );

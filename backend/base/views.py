@@ -488,6 +488,7 @@ def create_checkout_order(request):
     premium = profile is not None and profile.subscription == 'premium'
     for item in items:
         serializers.validate_shoe_colors(item.get('layer_colors', {}).values(), premium)
+        serializers.validate_shoe_materials(item.get('layer_materials', {}), item['model_name'], premium)
     discount = (subtotal * Decimal('0.10')).quantize(Decimal('0.01')) if premium else Decimal('0.00')
     shipping = Decimal('15.00') if details['shipping_method'] == 'express' else Decimal('0.00')
     amount = subtotal - discount + shipping

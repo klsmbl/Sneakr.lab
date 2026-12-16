@@ -77,6 +77,25 @@ MODEL_NAMES = {
 
 
 FREE_COLORS = frozenset({'#000000', '#FFFFFF', '#C41E3A', '#0066B3', '#228B22'})
+MATERIALS = ('standard', 'leather', 'suede', 'metallic')
+MATERIAL_ZONES = {
+    'adidas-samba': {'upper', 'midsole', 'sole', 'accent', 'laces', 'midsoleRim', 'stitching', 'heel'},
+    'jordan1': {'upper', 'midsole', 'sole', 'accent', 'laces', 'midsoleRim', 'stitching', 'logo'},
+    'nike-alphafly': {'upper', 'sole', 'stitching', 'accent', 'laces', 'midsoleRim'},
+    'converse-chuck': {'LEATHER_MAIN', 'EYELETS', 'HEELCAP', 'INSOLE', 'LACES', 'MIDSOLE.001',
+                       'OUTERSOLE', 'STITCHES', 'TAGS', 'TOETIP', 'TONGUE'},
+}
+
+
+def validate_shoe_materials(layers, model_name, premium):
+    model_id = next((key for key, name in MODEL_NAMES.items() if name == model_name), None)
+    if not isinstance(layers, dict) or not layers.keys() <= MATERIAL_ZONES.get(model_id, set()):
+        raise serializers.ValidationError({'error': 'Choose materials for valid parts of this sneaker.'})
+    for material in layers.values():
+        if material not in MATERIALS:
+            raise serializers.ValidationError({'error': 'Choose a supported sneaker material.'})
+        if material != 'standard' and not premium:
+            raise PermissionDenied({'error': 'Choose Standard for every part or upgrade to use Premium materials.'})
 
 
 def validate_shoe_colors(colors, premium):
@@ -106,6 +125,7 @@ class DesignSerializer(serializers.ModelSerializer):
         if not isinstance(layers, dict):
             raise serializers.ValidationError('Expected a color for each sneaker part.')
         validate_shoe_colors([value.get('accentColor', '#FFFFFF'), *layers.values()], premium)
+        validate_shoe_materials(value.get('layerMaterials', {}), MODEL_NAMES[model_id], premium)
         return {**value, 'modelId': model_id, 'modelName': MODEL_NAMES[model_id]}
 
     class Meta:
@@ -128,6 +148,9 @@ class CheckoutItemSerializer(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=1, max_value=10)
     layerColors = serializers.DictField(
         source='layer_colors', child=serializers.RegexField(r'^#[0-9a-fA-F]{6}$'), required=False,
+    )
+    layerMaterials = serializers.DictField(
+        source='layer_materials', child=serializers.ChoiceField(choices=MATERIALS), required=False,
     )
     logoPrompt = serializers.CharField(source='logo_prompt', max_length=255, required=False, allow_blank=True)
 

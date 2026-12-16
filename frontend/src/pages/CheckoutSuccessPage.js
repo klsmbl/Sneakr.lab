@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { getOrder, getOrderHistory } from '../services/api';
 import { useCart } from '../context/CartContext';
+import { describeMaterials } from '../data/shoeMaterials';
 import './CheckoutSuccessPage.css';
 
 export default function CheckoutSuccessPage() {
@@ -87,6 +88,9 @@ export default function CheckoutSuccessPage() {
                           <span className="detail-label">{item.model_name}</span>
                           <span className="detail-value">
                             {item.design_name && <>{item.design_name}<br /></>}
+                            {Object.keys(item.layer_materials || {}).length > 0 && (
+                              <>{describeMaterials(item.layer_materials, item.model_name)}<br /></>
+                            )}
                             Size {item.size} &middot; Quantity {item.quantity}
                           </span>
                         </div>

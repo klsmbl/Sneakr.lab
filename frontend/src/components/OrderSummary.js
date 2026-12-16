@@ -7,6 +7,7 @@ import { useState, useEffect } from 'react';
 import { useDesign } from '../context/DesignContext';
 import { useSubscription } from '../context/SubscriptionContext';
 import { useCart } from '../context/CartContext';
+import { describeMaterials } from '../data/shoeMaterials';
 import { SHOE_UNIT_PRICE, SHOE_SIZES, getShoeTotals } from '../data/checkoutPricing';
 
 function formatColorSummary(layerColors) {
@@ -26,7 +27,9 @@ export function OrderSummary({ captureFunction, getCartItem, size, setSize, quan
 
   const { subtotal, discount, total } = getShoeTotals(quantity, tier);
 
-  const customizationSummary = formatColorSummary(design.layerColors);
+  const customizationSummary = [
+    describeMaterials(design.layerMaterials, design.modelId), formatColorSummary(design.layerColors),
+  ].filter(Boolean).join(' · ');
 
   useEffect(() => {
     if (!captureFunction) return;

@@ -441,6 +441,54 @@
   background: linear-gradient(120deg, rgba(201, 220, 250, 0.22), rgba(151, 183, 236, 0.24));
 }
 
+.finish-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  clear: both;
+}
+
+.finish-grid button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px;
+  background: #10294b;
+  border: 1px solid #496384;
+  border-radius: 12px;
+  color: #eff6ff;
+  font-size: .82rem;
+}
+
+.finish-grid button[aria-pressed="true"] {
+  border-color: #eef6ff;
+  background: #31547c;
+}
+
+.finish-grid button:disabled { opacity: .65; }
+.finish-grid button:enabled:hover { border-color: #aacbeb; }
+.customizer-panel-card a { color: #bcdcff; }
+
+.finish-sample {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: #c5cbd4;
+}
+
+.finish-sample--leather {
+  background: radial-gradient(#683823 20%, transparent 25%) 0 0 / 3px 3px,
+    linear-gradient(140deg, #80432b, #cd8e65, #703822);
+}
+
+.finish-sample--suede {
+  background: repeating-linear-gradient(115deg, #c19d74, #e1c4a2 1px, #c19d74 2px);
+}
+
+.finish-sample--metallic {
+  background: linear-gradient(130deg, #64748a, #fff 32%, #8291a4 56%, #ebf4ff 82%, #68788d);
+}
+
 .customizer-color-row {
   display: flex;
   gap: 10px;
