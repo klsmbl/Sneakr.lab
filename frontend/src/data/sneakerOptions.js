@@ -123,3 +123,7 @@ export const DESIGNS = [
   { id: 'gradient', name: 'Gradient', premiumOnly: true },
   { id: 'vintage', name: 'Vintage', premiumOnly: true },
 ];
+
+export function getPreset(id, name) {
+  return DESIGNS.find(preset => preset.id === id || (!id && preset.name === name)) || DESIGNS[0];
+}

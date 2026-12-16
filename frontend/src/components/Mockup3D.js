@@ -10,7 +10,7 @@ import { OrbitControls, Environment, Lightformer, useGLTF, useTexture } from '@r
 import * as THREE from 'three';
 import { useDesign } from '../context/DesignContext';
 import { getSneakerAsset } from '../data/sneakerModelAssets';
-import { getDesignTexture, getDesignOverrides, makeMaterialGrain } from '../utils/designTextures';
+import { getDesignTexture, getDesignOverrides, makeMaterialGrain, projectPreset } from '../utils/designTextures';
 import { FINISHES } from '../data/shoeMaterials';
 import { getShoePart } from '../utils/shoeParts';
 import { createShoeLogoGeometry } from '../utils/shoeLogo';
@@ -37,11 +37,14 @@ function ShoeModel({ asset, modelId, designId, layerColors, layerMaterials, logo
     const parts = [];
     s.traverse((mesh) => {
       if (!mesh.isMesh) return;
+      const zone = getShoePart(mesh, modelId);
+      const upper = zone === 'upper' || zone === 'LEATHER_MAIN';
+      if (upper) mesh.geometry = projectPreset(mesh, size);
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const copies = materials.map((material) => material.clone());
       mesh.material = Array.isArray(mesh.material) ? copies : copies[0];
       parts.push({
-        mesh, modelMatrix: mesh.matrixWorld.clone(), zone: getShoePart(mesh, modelId),
+        mesh, modelMatrix: mesh.matrixWorld.clone(), zone, upper,
         materials: copies, originals: materials,
       });
     });
@@ -57,22 +60,27 @@ function ShoeModel({ asset, modelId, designId, layerColors, layerMaterials, logo
       .map(f => [f.id, makeMaterialGrain(f.id)]));
   }, [layerMaterials]);
   useEffect(() => () => Object.values(grains).forEach(texture => texture.dispose()), [grains]);
-  const { roughness = 0.6 } = getDesignOverrides(designId, layerColors.accent);
+  const { roughness = 0.6, tint } = useMemo(() => getDesignOverrides(designId), [designId]);
 
   useEffect(() => () => pattern?.dispose(), [pattern]);
   useEffect(() => () => {
-    parts.forEach(({ materials }) => materials.forEach((material) => material.dispose()));
+    parts.forEach(({ materials, upper, mesh }) => {
+      if (upper) mesh.geometry.dispose();
+      materials.forEach(material => material.dispose());
+    });
   }, [parts]);
 
   useEffect(() => {
-    parts.forEach(({ zone, materials, mesh, originals }) => {
+    parts.forEach(({ zone, upper, materials, mesh, originals }) => {
       const finish = FINISHES.find(f => f.id === layerMaterials?.[zone]);
       materials.forEach((material, index) => {
         const original = originals[index];
         material.color.set(layerColors[zone] || '#ffffff');
-        material.map = pattern;
+        if (upper && tint) material.color.lerp(tint, 0.38);
+        if (upper && pattern && material.color.getHex() === 0) material.color.setScalar(0.075);
+        material.map = upper ? pattern : null;
         material.vertexColors = false;
-        material.roughness = finish?.roughness ?? roughness;
+        material.roughness = finish?.roughness ?? (upper ? roughness : 0.6);
         material.metalness = finish?.metalness ?? 0.1;
         const grain = mesh.geometry.attributes.uv && grains[finish?.id];
         material.normalMap = grain ? null : original.normalMap;
@@ -83,7 +91,7 @@ function ShoeModel({ asset, modelId, designId, layerColors, layerMaterials, logo
         material.needsUpdate = true;
       });
     });
-  }, [parts, pattern, layerColors, layerMaterials, grains, roughness]);
+  }, [parts, pattern, layerColors, layerMaterials, grains, roughness, tint]);
 
   const rotX = asset.rotationX ?? 0;
 

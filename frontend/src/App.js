@@ -94,7 +94,7 @@ function AppRoutes() {
 
 function StudioProviders({ children }) {
   const { user } = useUser();
-  const { canAccessAllModels, canUseUnlimitedColors, canUsePremiumMaterials, canDuplicateDesigns } = useSubscription();
+  const { tier, canAccessAllModels, canUseUnlimitedColors, canUsePremiumMaterials, canDuplicateDesigns } = useSubscription();
   return (
     <DesignProvider
       ownerId={user?.id}
@@ -102,6 +102,7 @@ function StudioProviders({ children }) {
       allModels={canAccessAllModels()}
       unlimitedColors={canUseUnlimitedColors()}
       premiumMaterials={canUsePremiumMaterials()}
+      advancedPresets={tier === 'premium'}
     >
       {children}
     </DesignProvider>

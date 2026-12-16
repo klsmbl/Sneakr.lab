@@ -165,7 +165,7 @@ export default function AccountPage() {
                     <h3>{order.line_items?.length > 1 ? 'Custom Sneaker Order' : order.model_name || 'Custom Sneaker Order'}</h3>
                     {order.line_items?.map((item, index) => (
                       <p key={index}>
-                        {item.model_name} &middot; Size {item.size} &middot; Quantity {item.quantity}
+                        {item.model_name}{item.design_name && ` · ${item.design_name}`} &middot; Size {item.size} &middot; Quantity {item.quantity}
                         {Object.keys(item.layer_materials || {}).length > 0 && (
                           <><br />{describeMaterials(item.layer_materials, item.model_name)}</>
                         )}

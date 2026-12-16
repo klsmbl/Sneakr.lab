@@ -6,11 +6,11 @@
 import { Link } from 'react-router-dom';
 import { useDesign } from '../context/DesignContext';
 import { useSubscription } from '../context/SubscriptionContext';
-import { getSneakerModel, SNEAKER_MODELS } from '../data/sneakerOptions';
+import { DESIGNS, getSneakerModel, SNEAKER_MODELS } from '../data/sneakerOptions';
 
 export function SneakerSetup() {
-  const { design, setModel } = useDesign();
-  const { canAccessAllModels } = useSubscription();
+  const { design, setModel, setDesign, presetAdjusted } = useDesign();
+  const { tier, canAccessAllModels } = useSubscription();
 
   const models = SNEAKER_MODELS.filter((m) => !m.premiumOnly || canAccessAllModels());
   const selectedModel = getSneakerModel(design.modelId);
@@ -39,6 +39,24 @@ export function SneakerSetup() {
             ))}
           </select>
         </div>}
+        <h2 className="h6 mt-3">Design presets</h2>
+        <p className="small text-muted mb-2">Choose a pattern for the upper panels.</p>
+        <div className="preset-grid" role="group" aria-label="Design presets">
+          {DESIGNS.map(preset => {
+            const locked = preset.premiumOnly && tier !== 'premium';
+            return (
+              <button type="button" key={preset.id} disabled={locked}
+                aria-pressed={design.designId === preset.id}
+                onClick={() => setDesign(preset.id)}>
+                <span className={`preset-sample preset-sample--${preset.id}`} aria-hidden="true" />
+                {preset.name}
+                {locked && <small>Premium</small>}
+              </button>
+            );
+          })}
+        </div>
+        {presetAdjusted && <p role="status" className="small mt-2">This draft uses Plain while your plan is free.</p>}
+        {tier !== 'premium' && <Link className="small d-inline-block mt-2" to="/subscription">Unlock advanced presets</Link>}
       </div>
     </section>
   );

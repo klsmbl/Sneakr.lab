@@ -4,7 +4,7 @@
  */
 
 import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
-import { FREE_COLORS, FREE_MODEL, getSneakerModel } from '../data/sneakerOptions';
+import { FREE_COLORS, FREE_MODEL, getPreset, getSneakerModel } from '../data/sneakerOptions';
 import { materialsForModel } from '../data/shoeMaterials';
 
 const DESIGN_STORAGE_KEY = 'sneakr_current_design';
@@ -52,11 +52,14 @@ const DesignContext = createContext(null);
 
 function restoreDesign(saved, storedModelId) {
   const model = getSneakerModel(saved?.modelId || storedModelId) || FREE_MODEL;
+  const preset = getPreset(saved?.designId, saved?.designName);
   return {
     ...DEFAULT_DESIGN,
     ...saved,
     modelId: model.id,
     modelName: model.name,
+    designId: preset.id,
+    designName: preset.name,
     layerMaterials: materialsForModel(model.id, saved?.layerMaterials),
     layerColors: {
       ...DEFAULT_LAYER_COLORS,
@@ -83,7 +86,7 @@ function applyPalette(candidate, unlimited) {
   };
 }
 
-export function DesignProvider({ children, ownerId, allModels = false, unlimitedColors = false, premiumMaterials = false, manageSaved = false }) {
+export function DesignProvider({ children, ownerId, allModels = false, unlimitedColors = false, premiumMaterials = false, manageSaved = false, advancedPresets = false }) {
   const [session, setOpened] = useState(null);
   const opened = session?.ownerId === ownerId ? session : null;
   useEffect(() => {
@@ -111,11 +114,14 @@ export function DesignProvider({ children, ownerId, allModels = false, unlimited
   // Keep a Premium draft intact while the account is being restored.
   const accessibleDesign = useCallback((candidate) => {
     if (!allModels && candidate.modelId !== FREE_MODEL.id) return DEFAULT_DESIGN;
-    const design = applyPalette(candidate, unlimitedColors);
+    let design = applyPalette(candidate, unlimitedColors);
+    if (!advancedPresets && getPreset(design.designId).premiumOnly) {
+      design = { ...design, designId: DEFAULT_DESIGN.designId, designName: DEFAULT_DESIGN.designName };
+    }
     return !premiumMaterials && Object.keys(design.layerMaterials).length
       ? { ...design, layerMaterials: {} }
       : design;
-  }, [allModels, unlimitedColors, premiumMaterials]);
+  }, [allModels, unlimitedColors, premiumMaterials, advancedPresets]);
   const currentDraft = useMemo(() => accessibleDesign(draft), [accessibleDesign, draft]);
   const design = opened?.design ?? currentDraft;
   const setDesignState = useCallback((update) => {
@@ -166,9 +172,11 @@ export function DesignProvider({ children, ownerId, allModels = false, unlimited
     }));
   }, [premiumMaterials, setDesignState]);
 
-  const setDesign = useCallback((designId, designName) => {
-    setDesignState((d) => ({ ...d, designId, designName }));
-  }, [setDesignState]);
+  const setDesign = useCallback((designId) => {
+    const preset = getPreset(designId);
+    if (preset.id !== designId || (preset.premiumOnly && !advancedPresets)) return;
+    setDesignState(d => ({ ...d, designId, designName: preset.name }));
+  }, [setDesignState, advancedPresets]);
 
   const setLogo = useCallback((logoUrl, logoPrompt) => {
     setDesignState((d) => ({ ...d, logoUrl, logoPrompt }));
@@ -200,6 +208,7 @@ export function DesignProvider({ children, ownerId, allModels = false, unlimited
     unsavedChanges: Boolean(opened?.dirty),
     markSaved,
     readOnly: Boolean(opened && !manageSaved),
+    presetAdjusted: !opened && draft.designId !== design.designId && draft.modelId === design.modelId,
     closeDesign,
     startModel,
     colorsAdjusted: !opened && draft.layerColors !== design.layerColors && draft.modelId === design.modelId,

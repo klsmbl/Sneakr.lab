@@ -78,6 +78,23 @@ MODEL_NAMES = {
 
 FREE_COLORS = frozenset({'#000000', '#FFFFFF', '#C41E3A', '#0066B3', '#228B22'})
 MATERIALS = ('standard', 'leather', 'suede', 'metallic')
+PRESETS = {'plain': 'Plain', 'stripes': 'Stripes', 'camo': 'Camo', 'gradient': 'Gradient', 'vintage': 'Vintage'}
+FREE_PRESETS = {'plain', 'stripes'}
+
+
+def validate_preset(preset_id, name, premium):
+    # Older carts only stored the display name.
+    if preset_id is None:
+        preset_id = (name or 'Plain').lower() if isinstance(name, str) or name is None else ''
+    if not isinstance(preset_id, str) or preset_id not in PRESETS:
+        raise serializers.ValidationError({'error': 'Choose a supported design preset.'})
+    if name not in (None, '', PRESETS[preset_id]):
+        raise serializers.ValidationError({'error': 'The selected preset and name do not match.'})
+    if preset_id not in FREE_PRESETS and not premium:
+        raise PermissionDenied({'error': 'Choose Plain or Stripes, or upgrade for advanced presets.'})
+    return preset_id
+
+
 MATERIAL_ZONES = {
     'adidas-samba': {'upper', 'midsole', 'sole', 'accent', 'laces', 'midsoleRim', 'stitching', 'heel'},
     'jordan1': {'upper', 'midsole', 'sole', 'accent', 'laces', 'midsoleRim', 'stitching', 'logo'},
@@ -126,7 +143,9 @@ class DesignSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Expected a color for each sneaker part.')
         validate_shoe_colors([value.get('accentColor', '#FFFFFF'), *layers.values()], premium)
         validate_shoe_materials(value.get('layerMaterials', {}), MODEL_NAMES[model_id], premium)
-        return {**value, 'modelId': model_id, 'modelName': MODEL_NAMES[model_id]}
+        preset = validate_preset(value.get('designId'), value.get('designName'), premium)
+        return {**value, 'modelId': model_id, 'modelName': MODEL_NAMES[model_id],
+                'designId': preset, 'designName': PRESETS[preset]}
 
     class Meta:
         model = Design
@@ -142,6 +161,7 @@ class PaymentSerializer(serializers.ModelSerializer):
 
 
 class CheckoutItemSerializer(serializers.Serializer):
+    designId = serializers.ChoiceField(source='design_id', choices=list(PRESETS), required=False)
     modelName = serializers.CharField(source='model_name', max_length=255)
     designName = serializers.CharField(source='design_name', max_length=255, required=False, allow_blank=True)
     size = serializers.ChoiceField(choices=[f'US {size}' for size in range(7, 13)])
@@ -156,6 +176,7 @@ class CheckoutItemSerializer(serializers.Serializer):
 
 
 class CheckoutOrderSerializer(serializers.Serializer):
+    designId = serializers.ChoiceField(source='design_id', choices=list(PRESETS), required=False, write_only=True)
     shippingMethod = serializers.ChoiceField(source='shipping_method', choices=('standard', 'express'))
     items = CheckoutItemSerializer(source='line_items', many=True, required=False, allow_empty=False, max_length=100)
     expectedTotal = serializers.DecimalField(source='expected_total', max_digits=10, decimal_places=2, required=False)
@@ -172,12 +193,13 @@ class CheckoutOrderSerializer(serializers.Serializer):
 
     def validate(self, data):
         items = data.get('line_items')
+        legacy_preset = data.pop('design_id', None)
         if items is None:
             if not data.get('model_name'):
                 raise serializers.ValidationError({'items': 'Add at least one shoe to check out.'})
             # Older clients submitted a single shoe, shown as US 9 in their checkout.
             items = [{
-                'model_name': data['model_name'], 'design_name': data.get('design_name'),
+                'model_name': data['model_name'], 'design_name': data.get('design_name'), 'design_id': legacy_preset,
                 'size': 'US 9', 'quantity': 1,
             }]
             data['line_items'] = items

@@ -82,8 +82,8 @@ export default function CheckoutPage() {
     return createCheckoutOrder({
       shippingMethod,
       expectedTotal: total.toFixed(2),
-      items: items.map(({ modelName, designName, size, quantity, layerColors, layerMaterials, logoPrompt }) => ({
-        modelName, designName: designName ?? '', size, quantity, layerColors, layerMaterials, logoPrompt,
+      items: items.map(({ modelName, designId, designName, size, quantity, layerColors, layerMaterials, logoPrompt }) => ({
+        modelName, designId, designName: designName ?? '', size, quantity, layerColors, layerMaterials, logoPrompt,
       })),
       ...formData,
     });
