@@ -11,7 +11,7 @@ import './ConfirmSelectionPage.css';
 export function ConfirmSelectionPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { setModel } = useDesign();
+  const { startModel } = useDesign();
 
   const { canAccessAllModels } = useSubscription();
   const model = getSneakerModel(searchParams.get('model')) || FREE_MODEL;
@@ -19,7 +19,7 @@ export function ConfirmSelectionPage() {
 
   const handleProceed = () => {
     if (locked) return navigate('/subscription');
-    setModel(model.id);
+    startModel(model.id);
     navigate('/customizer');
   };
 

@@ -3,89 +3,73 @@
  * Save design to PostgreSQL and export (HD for premium)
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useDesign } from '../context/DesignContext';
-import { describeMaterials } from '../data/shoeMaterials';
+import { SavedDesigns, useSavedDesigns } from './SavedDesigns';
 import { FREE_SAVED_DESIGNS_LIMIT, useSubscription } from '../context/SubscriptionContext';
-import { saveDesign, getSavedDesigns, getDesign } from '../services/api';
+import { saveDesign, updateDesign } from '../services/api';
 import { useUser } from '../context/UserContext';
 import { useNavigate } from 'react-router-dom';
 
 export function SaveExport({ captureFunction }) {
-  const { design, loadDesign } = useDesign();
+  const { design, openedId, readOnly, loadDesign, resetDesign, markSaved, unsavedChanges } = useDesign();
   const { tier, canExportHD } = useSubscription();
   const { user } = useUser();
-  const userId = user?.id;
+  const library = useSavedDesigns();
   const navigate = useNavigate();
 
   const [exported, setExported] = useState(false);
   const [message, setMessage] = useState(null);
-  const [collection, setCollection] = useState(null);
-  const [collectionRevision, setCollectionRevision] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [capturedImage, setCapturedImage] = useState(null);
+  const [capture, setCapture] = useState(null);
+  const capturedImage = capture?.id === openedId && !unsavedChanges ? capture?.image : null;
+  const currentDesign = useRef(design);
 
-  const currentCollection = collection?.userId === userId ? collection : null;
-  const savedList = currentCollection?.designs ?? [];
-  const savedDesignsCount = currentCollection?.count;
+  const savedDesignsCount = library.collection?.count;
   const canSave = tier === 'premium' || savedDesignsCount == null || savedDesignsCount < FREE_SAVED_DESIGNS_LIMIT;
   const canExport = canExportHD();
 
   useEffect(() => {
-    if (!userId) {
-      setCollection(null);
-      return;
-    }
-
-    let active = true;
-    getSavedDesigns().then((saved) => {
-      if (active) setCollection({ ...saved, userId });
-    }).catch(() => {
-      if (active) setCollection(null);
-    });
-    return () => { active = false; };
-  }, [collectionRevision, userId]);
+    currentDesign.current = design;
+    if (unsavedChanges) setMessage(null);
+    setExported(false);
+    return () => { currentDesign.current = null; };
+  }, [design, unsavedChanges]);
 
   async function handleSave() {
     if (!user) {
       setMessage('Please sign in to save your designs.');
       return;
     }
+    if (readOnly) return;
     if (!canSave) {
       setMessage(`Free users can save up to ${FREE_SAVED_DESIGNS_LIMIT} designs. Upgrade for unlimited.`);
       return;
     }
     
-    // Capture the current shoe image
-    let shoeImageData = null;
-    if (captureFunction) {
-      shoeImageData = captureFunction();
-      setCapturedImage(shoeImageData);
-    }
-    
     setMessage(null);
     setLoading(true);
     try {
-      await saveDesign(design);
-      setMessage('Design saved to database.');
+      const image = captureFunction?.();
+      if (openedId) {
+        await updateDesign(openedId, design);
+        markSaved(openedId, design);
+        setCapture({ id: openedId, image });
+        setMessage(`Saved changes to design #${openedId}.`);
+      } else {
+        const created = await saveDesign(design);
+        if (currentDesign.current === design) {
+          resetDesign();
+          loadDesign(created.design, created.id);
+          setCapture({ id: created.id, image });
+        }
+        setMessage(`Saved design #${created.id}.`);
+      }
+      library.refresh(!openedId);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Failed to save. Is the server running?');
     } finally {
-      setCollectionRevision((revision) => revision + 1);
       setLoading(false);
-    }
-  }
-
-  async function handleLoad(id) {
-    setMessage(null);
-    try {
-      const item = await getDesign(id);
-      loadDesign(item.design);
-      setCapturedImage(null);
-      setExported(false);
-      setMessage('Design loaded.');
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Failed to load design.');
     }
   }
 
@@ -103,7 +87,7 @@ export function SaveExport({ captureFunction }) {
     if (captureFunction) {
       const shoeImageData = captureFunction();
       if (shoeImageData) {
-        setCapturedImage(shoeImageData);
+        setCapture({ id: openedId, image: shoeImageData });
         downloadImage(shoeImageData, `sneakr-design-${design.modelName}-${Date.now()}.png`);
         setExported(true);
         setMessage('HD mockup exported and downloaded.');
@@ -135,17 +119,17 @@ export function SaveExport({ captureFunction }) {
           </div>
         )}
         <p className="text-muted small mb-3">
-          Save your design to the database or export a high-definition mockup (premium).
+          {openedId ? (readOnly ? 'Viewing a saved design.' : `Changes will update design #${openedId}.`) : 'Save your current design.'}
         </p>
 
         <div className="d-flex flex-wrap gap-2 mb-2">
           <button
             type="button"
             className="btn btn-outline-primary"
-            disabled={(!canSave && user) || loading}
+            disabled={readOnly || (openedId && !unsavedChanges) || (!canSave && user) || loading}
             onClick={handleSave}
           >
-            {loading ? 'Saving…' : 'Save design'}
+            {loading ? 'Saving…' : openedId ? (readOnly ? 'Saved' : 'Save changes') : 'Save design'}
           </button>
           <button
             type="button"
@@ -188,30 +172,7 @@ export function SaveExport({ captureFunction }) {
           </p>
         )}
 
-        {user && savedList.length > 0 && (
-          <div className="mt-2">
-            <label className="form-label small">Saved designs (from database)</label>
-            <ul className="list-unstyled small">
-              {savedList.slice(0, 10).map((item) => (
-                <li key={item.id} className="d-flex align-items-center gap-2 mb-1">
-                  <button
-                    type="button"
-                    className="btn btn-link btn-sm p-0 text-primary"
-                    onClick={() => handleLoad(item.id)}
-                  >
-                    Load
-                  </button>
-                  <span className="text-muted">
-                    {item.design.modelName} · {item.design.designName} · {new Date(item.created_at).toLocaleDateString()}
-                    {Object.keys(item.design.layerMaterials || {}).length > 0 && (
-                      <><br />{describeMaterials(item.design.layerMaterials, item.design.modelId)}</>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        {user && <SavedDesigns library={library} disabled={loading} onOpen={() => setMessage(null)} />}
 
         {message && (
           <div className="alert alert-info small mt-2 mb-0" role="status">

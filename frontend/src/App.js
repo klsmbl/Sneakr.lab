@@ -12,7 +12,7 @@ import { ShoeSelectionPage } from './components/ShoeSelectionPage';
 import { ConfirmSelectionPage } from './components/ConfirmSelectionPage';
 import { SignIn } from './components/SignIn';
 import { SubscriptionPage } from './components/SubscriptionPage';
-import { UserProvider } from './context/UserContext';
+import { UserProvider, useUser } from './context/UserContext';
 import { SubscriptionProvider, useSubscription } from './context/SubscriptionContext';
 import { CartProvider } from './context/CartContext';
 import { DesignProvider } from './context/DesignContext';
@@ -93,9 +93,12 @@ function AppRoutes() {
 }
 
 function StudioProviders({ children }) {
-  const { canAccessAllModels, canUseUnlimitedColors, canUsePremiumMaterials } = useSubscription();
+  const { user } = useUser();
+  const { canAccessAllModels, canUseUnlimitedColors, canUsePremiumMaterials, canDuplicateDesigns } = useSubscription();
   return (
     <DesignProvider
+      ownerId={user?.id}
+      manageSaved={canDuplicateDesigns()}
       allModels={canAccessAllModels()}
       unlimitedColors={canUseUnlimitedColors()}
       premiumMaterials={canUsePremiumMaterials()}

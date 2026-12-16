@@ -83,7 +83,17 @@ function applyPalette(candidate, unlimited) {
   };
 }
 
-export function DesignProvider({ children, allModels = false, unlimitedColors = false, premiumMaterials = false }) {
+export function DesignProvider({ children, ownerId, allModels = false, unlimitedColors = false, premiumMaterials = false, manageSaved = false }) {
+  const [session, setOpened] = useState(null);
+  const opened = session?.ownerId === ownerId ? session : null;
+  useEffect(() => {
+    setOpened(current => current?.ownerId === ownerId ? current : null);
+  }, [ownerId]);
+  const closeDesign = useCallback(() => setOpened(null), []);
+  const markSaved = useCallback((id, snapshot) => {
+    setOpened(current => current?.id === id && current.design === snapshot
+      ? { ...current, dirty: false } : current);
+  }, []);
   const [draft, setDraft] = useState(() => {
     const storedModelId = localStorage.getItem('sneakr_selected_model');
 
@@ -106,10 +116,18 @@ export function DesignProvider({ children, allModels = false, unlimitedColors = 
       ? { ...design, layerMaterials: {} }
       : design;
   }, [allModels, unlimitedColors, premiumMaterials]);
-  const design = useMemo(() => accessibleDesign(draft), [accessibleDesign, draft]);
+  const currentDraft = useMemo(() => accessibleDesign(draft), [accessibleDesign, draft]);
+  const design = opened?.design ?? currentDraft;
   const setDesignState = useCallback((update) => {
+    if (opened) {
+      if (manageSaved) {
+        setOpened(current => current?.id === opened.id
+          ? { ...current, design: update(current.design), dirty: true } : current);
+      }
+      return;
+    }
     setDraft(current => update(accessibleDesign(current)));
-  }, [accessibleDesign]);
+  }, [accessibleDesign, opened, manageSaved]);
 
   useEffect(() => {
     if (draft !== design) return;
@@ -157,23 +175,35 @@ export function DesignProvider({ children, allModels = false, unlimitedColors = 
   }, [setDesignState]);
 
   const resetDesign = useCallback(() => {
+    setOpened(null);
     setDraft(DEFAULT_DESIGN);
     localStorage.removeItem(DESIGN_STORAGE_KEY);
   }, []);
 
-  const loadDesign = useCallback((saved) => {
+  const loadDesign = useCallback((saved, id) => {
     const model = getSneakerModel(saved?.modelId);
     if (!model) throw new Error('This sneaker model is unavailable.');
-    if (model.premiumOnly && !allModels) {
-      throw new Error(`Upgrade to Premium to customize ${model.name}.`);
-    }
-    setDraft(restoreDesign(saved));
-  }, [allModels]);
+    setOpened({ id, ownerId, design: restoreDesign(saved) });
+  }, [ownerId]);
+
+  const startModel = useCallback((modelId) => {
+    const model = getSneakerModel(modelId);
+    if (!model || (model.premiumOnly && !allModels)) return;
+    setOpened(null);
+    setDraft({ ...currentDraft, modelId: model.id, modelName: model.name,
+      layerMaterials: materialsForModel(model.id, currentDraft.layerMaterials) });
+  }, [allModels, currentDraft]);
 
   const value = {
     design,
-    colorsAdjusted: draft.layerColors !== design.layerColors && draft.modelId === design.modelId,
-    materialsAdjusted: draft.layerMaterials !== design.layerMaterials && draft.modelId === design.modelId,
+    openedId: opened?.id,
+    unsavedChanges: Boolean(opened?.dirty),
+    markSaved,
+    readOnly: Boolean(opened && !manageSaved),
+    closeDesign,
+    startModel,
+    colorsAdjusted: !opened && draft.layerColors !== design.layerColors && draft.modelId === design.modelId,
+    materialsAdjusted: !opened && draft.layerMaterials !== design.layerMaterials && draft.modelId === design.modelId,
     setLayerMaterial,
     setModel,
     setAccentColor,

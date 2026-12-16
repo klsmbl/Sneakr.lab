@@ -5,6 +5,7 @@ import { useSubscription } from '../context/SubscriptionContext';
 import { describeMaterials } from '../data/shoeMaterials';
 import { getOrderHistory } from '../services/api';
 import Footer from '../Footer';
+import { SavedDesigns, useSavedDesigns } from '../components/SavedDesigns';
 import './AccountPage.css';
 
 const MENU_ITEMS = [
@@ -44,7 +45,7 @@ export default function AccountPage() {
   ), [profile.name]);
 
   const [orders, setOrders] = useState([]);
-  const [savedDesigns] = useState([]);
+  const library = useSavedDesigns();
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [ordersError, setOrdersError] = useState('');
 
@@ -187,21 +188,7 @@ export default function AccountPage() {
             <div className="account-section__head">
               <h2>Saved Designs</h2>
             </div>
-            {savedDesigns.length === 0 ? (
-              <div className="account-card account-empty-state">
-                <p>No saved designs yet. Your completed or saved custom pairs will appear here.</p>
-              </div>
-            ) : (
-              <div className="account-design-grid">
-                {savedDesigns.map((design) => (
-                  <article className="account-card account-design-card" key={design.id}>
-                    <img src={design.image} alt={`${design.name} preview`} />
-                    <h3>{design.name}</h3>
-                    <button type="button" className="account-btn account-btn--ghost">Continue Editing</button>
-                  </article>
-                ))}
-              </div>
-            )}
+            <SavedDesigns library={library} account />
             <button
               type="button"
               className="account-btn account-btn--create"

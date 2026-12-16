@@ -16,20 +16,18 @@ import './CustomizerPage.css';
 
 function CustomizerLayout() {
   const navigate = useNavigate();
-  const { design } = useDesign();
+  const { design, readOnly, openedId, closeDesign, unsavedChanges } = useDesign();
   const { itemCount, addItem } = useCart();
   const [size, setSize] = useState('US 9');
   const [quantity, setQuantity] = useState(1);
   const [captureFunction, setCaptureFunction] = useState(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(Boolean(openedId));
 
   const handleCaptureReady = useCallback((captureFunc) => {
     setCaptureFunction(() => captureFunc);
   }, []);
 
   const handleTryOnClick = () => {
-    localStorage.setItem('sneakr_current_design', JSON.stringify(design));
-
     if (captureFunction) {
       const shoeImageData = captureFunction();
       if (shoeImageData) {
@@ -84,9 +82,21 @@ function CustomizerLayout() {
 
         <section className={`customizer-bottom-panel ${menuOpen ? 'is-expanded' : ''}`}>
           <div className="customizer-bottom-panel__core">
-            <SneakerSetup />
-            <ColorCustomizer />
-            <AIHelper />
+            {openedId && (
+              <div className="d-flex flex-wrap align-items-center gap-2 mb-2" style={{ gridColumn: '1 / -1' }}>
+                <strong>{readOnly ? 'Viewing' : 'Editing'} design #{openedId}</strong>
+                {unsavedChanges && <span role="status">Unsaved changes</span>}
+                <button type="button" className="customizer-zone-chip" onClick={closeDesign}>
+                  {unsavedChanges ? 'Discard changes and return to draft' : 'Back to draft'}
+                </button>
+                {readOnly && <button type="button" className="customizer-zone-chip" onClick={() => navigate('/subscription')}>Unlock editing</button>}
+              </div>
+            )}
+            {!readOnly && <>
+              <SneakerSetup />
+              <ColorCustomizer />
+              <AIHelper />
+            </>}
           </div>
 
           <div className="customizer-bottom-panel__extra" hidden={!menuOpen}>

@@ -17,7 +17,7 @@ from django.db import transaction
 from django.db.models import F, Q
 
 from rest_framework import viewsets, status, filters, pagination
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -337,9 +337,28 @@ class DesignViewSet(viewsets.ModelViewSet):
         """Users see only their designs, admins see all"""
         user = self.request.user
         profile = getattr(user, 'profile', None)
-        if self.request.query_params.get('mine') != '1' and getattr(profile, 'role', None) == 'admin':
+        if (self.action not in ('update', 'partial_update', 'duplicate')
+                and self.request.query_params.get('mine') != '1' and getattr(profile, 'role', None) == 'admin'):
             return Design.objects.all()
         return Design.objects.filter(user=user)
+
+    def require_premium(self):
+        if not UserProfile.objects.filter(user=self.request.user, subscription='premium').exists():
+            raise PermissionDenied({'error': 'Editing and duplicating saved designs requires Premium.'})
+
+    def update(self, request, *args, **kwargs):
+        # DRF routes PATCH through update as well.
+        self.require_premium()
+        return super().update(request, *args, **kwargs)
+
+    @action(detail=True, methods=['post'])
+    def duplicate(self, request, pk=None):
+        self.require_premium()
+        original = self.get_object()
+        serializer = self.get_serializer(data={'design': original.design})
+        serializer.is_valid(raise_exception=True)
+        serializer.save(user=request.user)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
     
     @transaction.atomic
     def perform_create(self, serializer):

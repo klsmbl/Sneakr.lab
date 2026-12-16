@@ -77,9 +77,9 @@ export async function signUp(email, password, role = 'user', fullName = '') {
   return res.json();
 }
 
-export async function saveDesign(design) {
-  const res = await fetch(`${API_BASE}/api/designs/`, {
-    method: 'POST',
+async function writeDesign(path, method, design) {
+  const res = await fetch(`${API_BASE}/api/designs/${path}`, {
+    method,
     headers: { 
       'Content-Type': 'application/json',
       ...getAuthHeader()
@@ -88,19 +88,23 @@ export async function saveDesign(design) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error ?? 'Failed to save design');
+    throw new Error(err.error || err.design?.[0] || err.detail || 'Failed to save design');
   }
   return res.json();
 }
 
-export async function getSavedDesigns() {
-  const res = await fetch(`${API_BASE}/api/designs/?mine=1`, {
+export const saveDesign = design => writeDesign('', 'POST', design);
+export const updateDesign = (id, design) => writeDesign(`${id}/`, 'PATCH', design);
+export const duplicateDesign = id => writeDesign(`${id}/duplicate/`, 'POST');
+
+export async function getSavedDesigns(page = 1) {
+  const res = await fetch(`${API_BASE}/api/designs/?mine=1&page=${page}`, {
     headers: getAuthHeader()
   });
   if (!res.ok) throw new Error('Failed to load designs');
   const payload = await res.json();
   const designs = normalizeListResponse(payload);
-  return { designs, count: payload?.count ?? designs.length };
+  return { designs, count: payload?.count ?? designs.length, hasNext: Boolean(payload?.next) };
 }
 
 export async function getDesign(id) {
