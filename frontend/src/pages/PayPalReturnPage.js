@@ -10,7 +10,7 @@ export function PayPalReturnPage({ flow }) {
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const orderId = searchParams.get('token');
+  const orderId = (flow === 'subscription' && searchParams.get('subscription_id')) || searchParams.get('token');
   const [error, setError] = useState('');
   const attempt = useRef(null);
   const accountActions = useRef(updateProfile);

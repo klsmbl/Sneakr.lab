@@ -40,7 +40,7 @@ def logo_helper(request):
     user = request.user
     day = timezone.localdate()
     if request.method == 'GET':
-        premium = UserProfile.objects.filter(user=user, subscription='premium').exists()
+        premium = UserProfile.has_premium(user)
         return Response({'remaining': _remaining(user, day, premium)})
 
     serializer = LogoRequestSerializer(data=request.data)
@@ -51,7 +51,7 @@ def logo_helper(request):
     with transaction.atomic():
         # Lock the account before counting and reserving a slot, including on SQLite.
         User.objects.filter(pk=user.pk).update(last_login=F('last_login'))
-        premium = UserProfile.objects.filter(user=user, subscription='premium').exists()
+        premium = UserProfile.has_premium(user)
         if not premium:
             remaining = _remaining(user, day, premium)
             if remaining[action] == 0:

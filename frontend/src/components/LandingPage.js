@@ -1,4 +1,4 @@
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import './LandingPage.css';
 import { AnimatedBackground } from './AnimatedBackground';
@@ -174,6 +174,9 @@ export function LandingPage() {
             <button className="hero__cta" type="button" onClick={handleGetStarted}>
               {user ? 'Continue Designing' : 'Get Started'}
             </button>
+            <Link className="hero__benefits" to="/subscription">
+              {tier === 'premium' ? 'View your Premium benefits' : 'Compare Free and Premium'}
+            </Link>
           </div>
         </div>
       </section>

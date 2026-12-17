@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useUser } from '../context/UserContext';
 import { useSubscription } from '../context/SubscriptionContext';
 import { describeMaterials } from '../data/shoeMaterials';
+import { PREMIUM_DISCOUNT_PERCENT } from '../data/checkoutPricing';
 import { getOrderHistory } from '../services/api';
 import Footer from '../Footer';
 import { SavedDesigns, useSavedDesigns } from '../components/SavedDesigns';
@@ -212,18 +213,12 @@ export default function AccountPage() {
             <div className="account-card account-premium-card">
               <p>
                 {tier === 'premium'
-                  ? 'Your Premium membership is active. Enjoy advanced customization and priority production.'
-                  : 'You are currently on a free plan. Upgrade to unlock advanced features and faster production.'}
+                  ? `Your Premium plan includes unlimited saves, design editing and ${PREMIUM_DISCOUNT_PERCENT}% off every pair.`
+                  : `Premium gives you all sneaker models, custom colors, unlimited saves and ${PREMIUM_DISCOUNT_PERCENT}% off every pair.`}
               </p>
-              {tier !== 'premium' && (
-                <button
-                  type="button"
-                  className="account-btn"
-                  onClick={() => navigate('/subscription')}
-                >
-                  Upgrade Now
-                </button>
-              )}
+              <button type="button" className="account-btn" onClick={() => navigate('/subscription')}>
+                  {tier === 'premium' ? 'Manage subscription' : 'Compare plans'}
+              </button>
             </div>
           </section>
 

@@ -22,7 +22,8 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 
-from . import serializers
+from . import billing, serializers
+from dateutil.relativedelta import relativedelta
 from .models import FAQ, UserProfile, Design, Payment, Order
 from .auth_utils import get_tokens_for_user
 from .paypal_utils import (
@@ -343,7 +344,7 @@ class DesignViewSet(viewsets.ModelViewSet):
         return Design.objects.filter(user=user)
 
     def require_premium(self):
-        if not UserProfile.objects.filter(user=self.request.user, subscription='premium').exists():
+        if not UserProfile.has_premium(self.request.user):
             raise PermissionDenied({'error': 'Editing and duplicating saved designs requires Premium.'})
 
     def update(self, request, *args, **kwargs):
@@ -365,7 +366,7 @@ class DesignViewSet(viewsets.ModelViewSet):
         user = self.request.user
         # Serialize saves for this account on PostgreSQL and acquire the write lock on SQLite.
         User.objects.filter(pk=user.pk).update(last_login=F('last_login'))
-        is_premium = UserProfile.objects.filter(user=user, subscription='premium').exists()
+        is_premium = UserProfile.has_premium(user)
         if not is_premium and Design.objects.filter(user=user).count() >= self.free_save_limit:
             raise PermissionDenied({
                 'error': f'Free users can save up to {self.free_save_limit} designs. Upgrade for unlimited saves.',
@@ -384,7 +385,7 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
     
     def get_queryset(self):
         """Users see only their payments"""
-        if self.request.user.profile.role == 'admin':
+        if self.request.query_params.get('mine') != '1' and self.request.user.profile.role == 'admin':
             return Payment.objects.all()
         return Payment.objects.filter(user=self.request.user)
 
@@ -415,25 +416,51 @@ def _payment_frontend_url(request):
     return os.getenv('FRONTEND_URL', 'http://localhost:3000').rstrip('/')
 
 
+def membership(profile):
+    return {
+        'tier': profile.current_tier, 'subscription_date': profile.subscription_date,
+        'can_upgrade': profile.current_tier == 'free' and not profile.renewal_id,
+        'plan': profile.billing_plan, 'ends_at': profile.premium_until,
+        'auto_renew': bool(profile.renewal_id), 'canceled': profile.renewal_canceled,
+        'renewal_available': billing.supports_renewal(),
+    }
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def subscription_status(request):
-    """Get current subscription status"""
+    profile, _ = UserProfile.objects.get_or_create(user=request.user)
+    review = request.query_params.get('billing') == '1'
+    if profile.renewal_id and (profile.current_tier == 'free' or review):
+        try:
+            billing.sync_renewal(Payment.objects.get(user=request.user, paypal_order_id=profile.renewal_id))
+            profile.refresh_from_db()
+        except ValueError as exc:
+            profile.refresh_from_db()
+            return Response({**membership(profile), 'warning': str(exc)})
+    elif review and profile.current_tier == 'free' and not settings.PAYPAL_DEMO_MODE:
+        # Recover a Sandbox approval if the buyer closed PayPal before returning.
+        pending = Payment.objects.filter(user=request.user, status='CREATED',
+                                         paypal_order_id__startswith='I-').first()
+        if pending:
+            try:
+                billing.sync_renewal(pending, pending=True)
+            except ValueError as exc:
+                profile.refresh_from_db()
+                return Response({**membership(profile), 'warning': str(exc)})
+            profile.refresh_from_db()
+    return Response(membership(profile))
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def cancel_subscription(request):
+    profile = request.user.profile
     try:
-        # Ensure profile exists
-        profile, created = UserProfile.objects.get_or_create(user=request.user)
-        if created:
-            logger.info(f"Created profile for user {request.user.email}")
-        
-        serializer_obj = serializers.SubscriptionStatusSerializer({
-            'tier': profile.subscription,
-            'subscription_date': profile.subscription_date,
-            'can_upgrade': profile.subscription == 'free'
-        })
-        return Response(serializer_obj.data)
-    except Exception as e:
-        logger.error(f"Error getting subscription status: {str(e)}")
-        return Response({'error': 'Failed to get subscription status'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        billing.cancel_renewal(profile)
+    except ValueError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+    return Response(membership(profile))
 
 
 @api_view(['POST'])
@@ -446,7 +473,14 @@ def create_subscription_order(request):
     frontend_url = _payment_frontend_url(request)
     payload = create_subscription_order_payload(plan, frontend_url)
     try:
-        order_data = create_paypal_order(payload, demo=request.data.get('demo') is True)
+        demo = request.data.get('demo') is True
+        validate_payment_mode(demo)
+        if request.user.profile.renewal_id or UserProfile.has_premium(request.user):
+            return Response({'error': 'You already have Premium. Refresh your plan.'}, status=409)
+        if request.data.get('autoRenew') is True:
+            order_data = billing.start_renewal(plan, payload['purchase_units'][0]['amount']['value'], frontend_url)
+        else:
+            order_data = create_paypal_order(payload, demo=demo)
     except ValueError as exc:
         return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -469,6 +503,10 @@ def capture_subscription_order(request):
 
     try:
         validate_payment_mode(payment.paypal_order_id.startswith('DEMO-'))
+        if payment.paypal_order_id.startswith(('I-', 'DEMO-I-')):
+            billing.sync_renewal(payment)
+            profile = UserProfile.objects.get(user=request.user)
+            return Response({'success': True, 'subscription': profile.current_tier, **membership(profile)})
         if payment.status != 'COMPLETED':
             capture_paypal_order(payment)
     except ValueError as exc:
@@ -478,15 +516,20 @@ def capture_subscription_order(request):
         completed = Payment.objects.filter(pk=payment.pk).exclude(status='COMPLETED').update(
             status='COMPLETED', updated_at=timezone.now(),
         )
-        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        profile, _ = UserProfile.objects.select_for_update().get_or_create(user=request.user)
         if completed:
+            now = timezone.now()
+            start = max(now, profile.premium_until or now)
             profile.subscription = 'premium'
-            profile.subscription_date = timezone.now()
-            profile.save(update_fields=['subscription', 'subscription_date', 'updated_at'])
+            profile.subscription_date = now
+            profile.premium_until = start + relativedelta(months=payment.subscription_months)
+            profile.billing_plan = 'monthly' if payment.subscription_months == 1 else 'yearly'
+            profile.renewal_canceled = False
+            profile.save()
 
     return Response({
         'success': True,
-        'subscription': profile.subscription,
+        'subscription': profile.current_tier,
         'subscription_date': profile.subscription_date,
     })
 
@@ -504,7 +547,7 @@ def create_checkout_order(request):
     unit_price = Decimal('120.00')
     subtotal = unit_price * sum(item['quantity'] for item in items)
     profile = getattr(request.user, 'profile', None)
-    premium = profile is not None and profile.subscription == 'premium'
+    premium = profile is not None and profile.current_tier == 'premium'
     for item in items:
         serializers.validate_shoe_colors(item.get('layer_colors', {}).values(), premium)
         serializers.validate_shoe_materials(item.get('layer_materials', {}), item['model_name'], premium)

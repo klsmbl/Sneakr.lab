@@ -1,5 +1,6 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django.utils import timezone
 
 class FAQ(models.Model):
     question = models.CharField(max_length=500)
@@ -31,12 +32,29 @@ class UserProfile(models.Model):
     role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='user')
     subscription = models.CharField(max_length=20, choices=SUBSCRIPTION_CHOICES, default='free')
     subscription_date = models.DateTimeField(null=True, blank=True)
+    premium_until = models.DateTimeField(null=True, blank=True)
+    billing_plan = models.CharField(max_length=10, blank=True)
+    renewal_id = models.CharField(max_length=64, blank=True)
+    renewal_canceled = models.BooleanField(default=False)
     full_name = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    @property
+    def current_tier(self):
+        if self.premium_until and self.premium_until <= timezone.now():
+            return 'free'
+        return self.subscription
+
+    @classmethod
+    def has_premium(cls, user):
+        return cls.objects.filter(
+            models.Q(premium_until__isnull=True) | models.Q(premium_until__gt=timezone.now()),
+            user=user, subscription='premium',
+        ).exists()
+
     def __str__(self):
-        return f"{self.user.email} - {self.subscription}"
+        return f"{self.user.email} - {self.current_tier}"
 
 
 class Design(models.Model):

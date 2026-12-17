@@ -2,12 +2,15 @@
  * Sneakr.lab - Subscription & Payment Page
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useUser } from '../context/UserContext';
-import { useSubscription } from '../context/SubscriptionContext';
+import { FREE_SAVED_DESIGNS_LIMIT, useSubscription } from '../context/SubscriptionContext';
+import { FREE_MODEL, FREE_COLORS, PREMIUM_COLORS, SNEAKER_MODELS, DESIGNS } from '../data/sneakerOptions';
+import { FINISHES } from '../data/shoeMaterials';
+import { PREMIUM_DISCOUNT_PERCENT, SHOE_UNIT_PRICE } from '../data/checkoutPricing';
 import { 
-  getSubscription, 
+  cancelSubscription, getSubscription, 
   createSubscriptionOrder, 
   captureSubscriptionOrder,
   getPaymentHistory,
@@ -15,203 +18,201 @@ import {
 } from '../services/api';
 import './SubscriptionPage.css';
 
+const savings = SHOE_UNIT_PRICE * PREMIUM_DISCOUNT_PERCENT / 100;
+const benefits = [
+  ['Sneaker models', FREE_MODEL.name, `All ${SNEAKER_MODELS.length} models`],
+  ['Colors', `${FREE_COLORS.length} colors`, `${PREMIUM_COLORS.length} colors plus a custom color picker`],
+  ['Materials', FINISHES[0].label, FINISHES.map(f => f.label).join(', ')],
+  ['Design presets', DESIGNS.filter(d => !d.premiumOnly).map(d => d.name).join(', '), DESIGNS.map(d => d.name).join(', ')],
+  ['Saved designs', `Up to ${FREE_SAVED_DESIGNS_LIMIT}`, 'Unlimited'],
+  ['Saved design tools', 'View only', 'View, edit and duplicate'],
+  ['Price per pair', `$${SHOE_UNIT_PRICE}`, `$${SHOE_UNIT_PRICE - savings} after ${PREMIUM_DISCOUNT_PERCENT}% off`],
+];
+
+const icons = [
+  'M3 7v10h18v-4l-8-2-3-5-3 3zM3 14h18',
+  'M12 3a9 9 0 1 0 0 18c4 0 1-5 4-5h2c5 0 4-13-6-13M7 11h.1M10 7h.1M15 8h.1',
+  'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
+  'M6 3h12v18l-6-4-6 4z',
+  'M14 5l5 5M4 20l5-1L21 7l-5-5L4 14z',
+  'M5 19L19 5M9 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M19 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+];
+
+function Features({ premium }) {
+  return <ul className="membership-features">
+    {benefits.map(([label, free, paid], index) => (
+      <li key={label}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d={icons[index]} />
+        </svg>
+        <span><strong>{label}</strong> {premium ? paid : free}</span>
+      </li>
+    ))}
+  </ul>;
+}
+
 export function SubscriptionPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user, updateProfile } = useUser();
+  const { user, loading: signingIn, updateProfile } = useUser();
   const { setTier } = useSubscription();
   const [subscription, setSubscription] = useState(null);
   const [payments, setPayments] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [plan, setPlan] = useState('monthly');
+  const [renew, setRenew] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [paying, setPaying] = useState(false);
-  const plansRef = useRef(null);
+  const userId = user?.id;
 
-  const loadSubscriptionData = useCallback(async () => {
+  const load = useCallback(async () => {
+    if (!userId) return;
+    setError('');
     try {
-      setLoading(true);
-      const [subData, paymentData] = await Promise.all([
-        getSubscription(),
-        getPaymentHistory()
-      ]);
-      setSubscription(subData);
-      setPayments(paymentData);
-      setTier(subData.tier);
+      const data = await getSubscription(true);
+      setSubscription(data);
+      setTier(data.tier);
+      if (data.plan && (data.auto_renew || data.tier === 'premium')) setPlan(data.plan);
+      setPayments(await getPaymentHistory().catch(() => []));
     } catch (err) {
       setError(err.message);
-    } finally {
-      setLoading(false);
     }
-  }, [setTier]);
+  }, [userId, setTier]);
 
   useEffect(() => {
-    if (!user) {
-      setLoading(false);
-      return;
-    }
+    setSubscription(null);
+    setPayments([]);
+    setRenew(false);
+    setConfirm(false);
+    load();
+  }, [load]);
 
-    loadSubscriptionData();
-  }, [user, loadSubscriptionData]);
+  const premium = subscription?.tier === 'premium';
+  const recurring = subscription?.auto_renew;
+  const yearly = plan === 'yearly';
+  const end = subscription?.ends_at && new Date(subscription.ends_at).toLocaleDateString(undefined, { dateStyle: 'long' });
+  const signIn = () => navigate('/signin', { state: { returnTo: '/subscription' } });
 
-  const handleUpgrade = async (plan) => {
+  async function upgrade() {
+    if (!user) return signIn();
+    setBusy(true);
     setError('');
-    const result = await createSubscriptionOrder(plan);
-    return result;
-  };
-
-  const capturePayment = async (orderId) => {
-    const result = await captureSubscriptionOrder(orderId);
-    setTier(result.subscription);
-    updateProfile({ subscription: result.subscription });
-    await loadSubscriptionData();
-  };
-
-  const handlePayment = async (plan) => {
-    setPaying(true);
     try {
-      const order = await handleUpgrade(plan);
+      const order = await createSubscriptionOrder(plan, renew);
       if (PAYPAL_DEMO_MODE) {
-        await capturePayment(order.id);
+        const result = await captureSubscriptionOrder(order.id);
+        updateProfile({ subscription: result.subscription });
+        await load();
       } else if (order.approvalUrl) {
         window.location.assign(order.approvalUrl);
-      } else {
-        throw new Error('PayPal did not provide a checkout link.');
-      }
+      } else throw new Error('PayPal did not provide a checkout link.');
     } catch (err) {
       setError(err.message);
     } finally {
-      setPaying(false);
+      setBusy(false);
     }
-  };
-
-  const renderPayment = (plan) => {
-    if (subscription?.tier === 'premium') return <p>Current plan</p>;
-    const label = PAYPAL_DEMO_MODE ? `Try ${plan} demo` : 'Continue to PayPal';
-    return (
-      <button type="button" className="btn btn-primary" disabled={paying} onClick={() => handlePayment(plan)}>
-        {paying ? 'Preparing payment?' : label}
-      </button>
-    );
-  };
-
-  if (!user) {
-    return (
-      <div className="subscription-page">
-        <div className="subscription-auth-required">
-          <h1>Upgrade to Premium</h1>
-          <p>Create an account or sign in to access Premium membership.</p>
-          <button type="button" className="subscription-cta-btn" onClick={() => navigate('/signin', { state: { returnTo: '/subscription' } })}>
-            Sign In / Create Account
-          </button>
-        </div>
-      </div>
-    );
   }
 
-  if (loading) {
-    return <div className="subscription-page"><p className="subscription-loading">Loading premium details...</p></div>;
+  async function cancel() {
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await cancelSubscription();
+      setSubscription(updated);
+      setTier(updated.tier);
+      setConfirm(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
   }
 
+  const waiting = signingIn || Boolean(user && !subscription);
   return (
-    <div className="subscription-page">
-      <section className="premium-hero">
-        <h1>Upgrade to Premium</h1>
-        <p>
-          Unlock advanced customization tools, priority production, and exclusive design features.
-        </p>
-        {subscription?.tier === 'premium' ? (
-          <p className="premium-hero__status">You are already on Premium.</p>
+    <main className="membership">
+      <div className="membership-wrap">
+        <Link className="membership-back" to="/">← Sneakr.lab</Link>
+        <h1>{premium ? 'Your membership' : 'Choose your plan'}</h1>
+        {premium || recurring ? (
+          <p className="membership-term">{subscription.plan ? 'Premium ' + subscription.plan : 'Premium'} · {recurring ? 'Auto-renewal on' : 'Auto-renewal off'}</p>
         ) : (
-          <button
-            type="button"
-            className="subscription-cta-btn"
-            onClick={() => plansRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-          >
-            Upgrade Now
-          </button>
+          <div role="group" aria-label="Billing period" className="membership-switch">
+            {['monthly', 'yearly'].map(value => (
+              <button key={value} type="button" disabled={busy} aria-pressed={plan === value}
+                onClick={() => setPlan(value)}>{value === 'monthly' ? 'Monthly' : 'Yearly'}</button>
+            ))}
+          </div>
         )}
-      </section>
-
-      <section className="premium-features-grid" aria-label="Premium feature highlights">
-        <article className="premium-feature-card">
-          <h3>Advanced Customization Options</h3>
-          <p>Access expanded design controls and advanced material combinations.</p>
-        </article>
-        <article className="premium-feature-card">
-          <h3>Priority Order Processing</h3>
-          <p>Move your custom pair to the front of the production queue.</p>
-        </article>
-        <article className="premium-feature-card">
-          <h3>Exclusive Sneaker Templates</h3>
-          <p>Unlock limited and premium-only base templates for unique drops.</p>
-        </article>
-        <article className="premium-feature-card">
-          <h3>Early Access to New Features</h3>
-          <p>Get first access to upcoming tools and new customization modules.</p>
-        </article>
-      </section>
-      
-      {error && <div className="alert alert-danger">{error}</div>}
-      {!error && searchParams.get('payment') === 'canceled' && (
-        <p role="status">PayPal checkout was canceled.</p>
-      )}
-
-      <div className="current-status">
-        <h3>Current Plan</h3>
-        <p>
-          <strong>{subscription?.tier === 'premium' ? 'Premium' : 'Free'}</strong>
-          {subscription?.subscription_date && (
-            <span> - Since {new Date(subscription.subscription_date).toLocaleDateString()}</span>
-          )}
-        </p>
+        {error && <p className="membership-alert" role="alert">{error} {waiting && <button onClick={load}>Retry</button>}</p>}
+        {subscription?.warning && <p role="status">{subscription.warning} <button onClick={load}>Refresh plan</button></p>}
+        {searchParams.get('payment') === 'canceled' && <p role="status">PayPal checkout was canceled.</p>}
+        <div className="membership-grid">
+          <section className="membership-card">
+            <h2>Free</h2>
+            <h3>Start designing</h3>
+            <p>Build your first custom pair.</p>
+            {waiting ? <div className="membership-action">Checking plan…</div> :
+              !user ? <Link className="membership-action" to="/choose-shoe">Start for free</Link> :
+              !premium ? <div className="membership-action">Your current plan</div> :
+              <Link className="membership-action" to="/customizer">Open customizer</Link>}
+            <div className="membership-price"><strong>$0</strong> / month</div>
+            <Features premium={false} />
+            <small>Free to use. Sign in to save your designs.</small>
+          </section>
+          <section className="membership-card membership-premium">
+            <h2>Premium <span>{premium ? 'Active' : 'Recommended'}</span></h2>
+            <h3>Make every pair yours</h3>
+            <p>Save ${savings} per pair and keep every version.</p>
+            {!premium && !recurring && subscription?.renewal_available && (
+              <label className="membership-optin">
+                <input type="checkbox" checked={renew} disabled={busy} onChange={e => setRenew(e.target.checked)} />
+                Renew automatically every {yearly ? 'year' : 'month'}
+              </label>
+            )}
+            {premium || recurring ? (
+              <div className="membership-action">{premium ? 'Your current plan' : 'Renewal pending'}</div>
+            ) : (
+              <button className="membership-action" disabled={busy || waiting || Boolean(subscription?.warning)} onClick={upgrade}>
+                {busy ? 'Preparing checkout…' : !user ? 'Sign in to upgrade' : PAYPAL_DEMO_MODE ? 'Try Premium demo' : 'Upgrade with PayPal'}
+              </button>
+            )}
+            <div className="membership-price">
+              <strong>{yearly ? '$99.99' : '$9.99'}</strong> / {yearly ? 'year' : 'month'}
+              {yearly && <span>Save $19.89 a year</span>}
+            </div>
+            <div className="membership-billing">
+              {premium || recurring ? <>
+                <p role="status">{recurring ? 'Auto-renewal is on.' : subscription.canceled ? 'Renewal canceled.' : 'Auto-renewal is off.'}
+                  {end && premium && (recurring ? ' Next payment on ' : ' Premium ends on ') + end + '.'}
+                  {!recurring && ' No further payments are scheduled.'}</p>
+                {recurring && (confirm ? <>
+                  <p>Cancel automatic renewal? {premium && end && 'You keep Premium through ' + end + '.'}</p>
+                  <button disabled={busy} onClick={cancel}>{busy ? 'Canceling…' : 'Confirm cancellation'}</button>
+                  <button disabled={busy} onClick={() => setConfirm(false)}>Keep plan</button>
+                </> : <button onClick={() => setConfirm(true)}>Cancel subscription</button>)}
+              </> : <>
+                <p>{renew ? 'Cancel anytime to stop future payments.' : 'One payment. No automatic renewal.'}</p>
+              </>}
+              {PAYPAL_DEMO_MODE && <small>Demo payments are simulated.</small>}
+            </div>
+            <Features premium />
+          </section>
+        </div>
+        <p className="membership-term">Prices in USD. Shipping is calculated at checkout.</p>
+        {user && payments.length > 0 && (
+          <details className="membership-history">
+            <summary>Payment history</summary>
+            {payments.map(payment => <div key={payment.id}>
+              <span>{new Date(payment.created_at).toLocaleDateString()}</span>
+              <span>{payment.subscription_months === 1 ? 'Monthly' : 'Yearly'}</span>
+              <span>${payment.amount}</span><span>{payment.status.toLowerCase()}</span>
+            </div>)}
+          </details>
+        )}
       </div>
-
-      <section className="pricing-plans" ref={plansRef}>
-        <div className="plan premium-plan">
-          <h2>Premium Monthly</h2>
-          <p className="price">$9.99<span>/month</span></p>
-          {renderPayment('monthly')}
-        </div>
-
-        <div className="plan premium-plan">
-          <h2>Premium Yearly</h2>
-          <p className="price">$99.99<span>/year</span></p>
-          <p className="savings">Save $19.89 vs monthly</p>
-          {renderPayment('yearly')}
-        </div>
-      </section>
-
-      {payments.length > 0 && (
-        <div className="payment-history">
-          <h3>Payment History</h3>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Amount</th>
-                <th>Plan</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payments.map(payment => (
-                <tr key={payment.id}>
-                  <td>{new Date(payment.created_at).toLocaleDateString()}</td>
-                  <td>${payment.amount}</td>
-                  <td>{payment.subscription_months === 1 ? 'Monthly' : 'Yearly'} ({payment.subscription_months}mo)</td>
-                  <td>
-                    <span className={`badge bg-${payment.status === 'COMPLETED' ? 'success' : payment.status === 'CREATED' ? 'warning' : 'danger'}`}>
-                      {payment.paypal_order_id?.startsWith('DEMO-') ? `Demo ${payment.status.toLowerCase()}` : payment.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {PAYPAL_DEMO_MODE && <p className="info-box">PayPal demo. Premium is activated for this local account with a simulated payment.</p>}
-    </div>
+    </main>
   );
 }

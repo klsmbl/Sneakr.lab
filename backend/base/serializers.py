@@ -15,6 +15,7 @@ class FAQSerializer(serializers.ModelSerializer):
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
+    subscription = serializers.CharField(source='current_tier', read_only=True)
     email = serializers.SerializerMethodField()
     
     class Meta:
@@ -135,7 +136,7 @@ class DesignSerializer(serializers.ModelSerializer):
         if not isinstance(model_id, str) or model_id not in MODEL_NAMES:
             raise serializers.ValidationError('Select a supported sneaker model.')
         user = self.context['request'].user
-        premium = UserProfile.objects.filter(user=user, subscription='premium').exists()
+        premium = UserProfile.has_premium(user)
         if model_id != FREE_MODEL_ID and not premium:
             raise PermissionDenied({'error': 'Free accounts can customize Air Force 1. Upgrade to unlock all models.'})
         layers = value.get('layerColors', {})

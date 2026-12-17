@@ -173,8 +173,25 @@ For the hosted PayPal Sandbox approval page, set `PAYPAL_DEMO_MODE=False` and
 add `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` from your sandbox app in
 `backend/.env`. Set `REACT_APP_PAYPAL_DEMO_MODE=false` in `frontend/.env` and in
 `frontend/.env.development.local` if that file exists. Restart both services
-and select **Continue to PayPal**. Use a sandbox buyer account on PayPal's
+and select **Upgrade with PayPal**. Use a sandbox buyer account on PayPal's
 approval page. [PayPal Sandbox guide](https://developer.paypal.com/sandbox-testing/overview)
+
+### Membership billing
+
+Run `python manage.py migrate` in `backend` before switching to the new plans page.
+Migration 0005 calculates paid terms from completed purchases. Existing purchases
+remain one-time payments. Accounts granted Premium without payment history have
+no scheduled charge or expiry.
+
+On `/subscription`, select Monthly or Yearly. Automatic renewal is optional.
+Sandbox creates a product and plan when a recurring checkout is requested.
+The buyer approves the subscription in PayPal. Demo mode simulates renewal locally.
+Use **Cancel subscription** and **Confirm cancellation** to stop renewal and keep
+access until the paid end date. A one-time purchase expires without cancellation.
+
+The app checks PayPal on the billing page and when an expired recurring membership
+requests its status. This is a Sandbox integration with on-demand synchronization.
+Live recurring billing is disabled.
 
 ## Features in Detail
 

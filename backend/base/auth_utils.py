@@ -16,7 +16,7 @@ def get_tokens_for_user(user):
             'id': user.id,
             'email': user.email,
             'role': user.profile.role if hasattr(user, 'profile') else 'user',
-            'subscription': user.profile.subscription if hasattr(user, 'profile') else 'free',
+            'subscription': user.profile.current_tier if hasattr(user, 'profile') else 'free',
             'full_name': user.profile.full_name if hasattr(user, 'profile') else '',
         }
     }

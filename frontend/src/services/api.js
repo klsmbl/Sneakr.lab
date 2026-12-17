@@ -127,22 +127,29 @@ export async function deleteDesign(id) {
 }
 
 // Subscription and Payment APIs
-export async function getSubscription() {
-  const res = await fetch(`${API_BASE}/api/subscription/`, {
+export async function getSubscription(reviewBilling = false) {
+  const res = await fetch(`${API_BASE}/api/subscription/${reviewBilling ? '?billing=1' : ''}`, {
     headers: getAuthHeader()
   });
   if (!res.ok) throw new Error('Failed to get subscription');
   return res.json();
 }
 
-export async function createSubscriptionOrder(plan) {
+export async function cancelSubscription() {
+  const res = await fetch(`${API_BASE}/api/subscriptions/cancel/`, { method: 'POST', headers: getAuthHeader() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Could not cancel renewal.');
+  return data;
+}
+
+export async function createSubscriptionOrder(plan, autoRenew = false) {
   const res = await fetch(`${API_BASE}/api/subscription/create-order/`, {
     method: 'POST',
     headers: { 
       'Content-Type': 'application/json',
       ...getAuthHeader()
     },
-    body: JSON.stringify({ plan, demo: PAYPAL_DEMO_MODE })
+    body: JSON.stringify({ plan, autoRenew, demo: PAYPAL_DEMO_MODE })
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'Failed to create order' }));
@@ -168,7 +175,7 @@ export async function captureSubscriptionOrder(orderId) {
 }
 
 export async function getPaymentHistory() {
-  const res = await fetch(`${API_BASE}/api/payments/history/`, {
+  const res = await fetch(`${API_BASE}/api/payments/history/?mine=1`, {
     headers: getAuthHeader()
   });
   if (!res.ok) throw new Error('Failed to get payment history');

@@ -386,6 +386,17 @@ header.header {
   touch-action: manipulation;
 }
 
+.hero__benefits {
+  display: block;
+  width: fit-content;
+  margin: 18px auto 0 !important;
+  color: #f3efe7;
+  font-size: 15px;
+  text-underline-offset: 5px;
+}
+
+.hero__benefits:hover { color: #fff; }
+
 .hero__cta:hover {
   background: #ece8e3;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2), 0 3px 6px rgba(0, 0, 0, 0.15);

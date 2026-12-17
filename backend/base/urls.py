@@ -26,6 +26,7 @@ urlpatterns = [
     
     # Subscriptions
     path('subscriptions/status/', views.subscription_status, name='subscription-status'),
+    path('subscriptions/cancel/', views.cancel_subscription, name='cancel-subscription'),
     path('subscriptions/create-order/', views.create_subscription_order, name='create-subscription-order'),
     path('subscriptions/capture-order/', views.capture_subscription_order, name='capture-subscription-order'),
 

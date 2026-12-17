@@ -16,33 +16,41 @@ export function SubscriptionProvider({ children }) {
   const [tier, setTier] = useState('free');
   const [loading, setLoading] = useState(false);
 
-  // Fetch subscription status from backend when user logs in
+  const userId = user?.id;
+  const profileTier = user?.subscription;
   useEffect(() => {
-    if (user && token) {
-      loadSubscription();
-    } else {
+    if (!userId || !token) {
       setTier('free');
-    }
-  }, [user, token]);
-
-  const loadSubscription = async () => {
-    try {
-      setLoading(true);
-      // First try to use subscription from user object (comes from sign in)
-      if (user?.subscription) {
-        setTier(user.subscription);
-      } else {
-        // Fallback to API call if not in user object
-        const subData = await getSubscription();
-        setTier(subData.tier);
-      }
-    } catch (err) {
-      console.error('Failed to load subscription:', err);
-      setTier('free');
-    } finally {
       setLoading(false);
+      return;
     }
-  };
+    let active = true;
+    let timer;
+    async function refresh() {
+      clearTimeout(timer);
+      setLoading(true);
+      try {
+        const data = await getSubscription();
+        if (!active) return;
+        setTier(data.tier);
+        const remaining = Date.parse(data.ends_at) - Date.now();
+        if (remaining > 0) {
+          timer = setTimeout(refresh, Math.min(remaining + 1000, 2147483647));
+        }
+      } catch {
+        if (active) setTier('free');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [userId, token, profileTier]);
 
   const value = {
     tier,
